@@ -10,6 +10,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.util.Base64;
@@ -104,7 +105,10 @@ public class MainActivity extends Activity {
     /** Optional extra "page" = dashboard | weather opens that page directly (used for testing). */
     private static String startUrl(Intent intent) {
         String page = intent == null ? null : intent.getStringExtra("page");
-        if ("dashboard".equals(page)) return "file:///android_asset/web/dashboard.html";
+        if ("dashboard".equals(page)) {
+            String cam = intent.getStringExtra("cam"); // from a notification's "View camera"
+            return "file:///android_asset/web/dashboard.html" + (cam == null ? "" : "#cam=" + Uri.encode(cam));
+        }
         if ("weather".equals(page)) return "file:///android_asset/web/weather.html";
         if ("settings".equals(page)) return "file:///android_asset/web/settings.html";
         if ("ambient".equals(page)) return "file:///android_asset/web/ambient.html";
@@ -126,11 +130,23 @@ public class MainActivity extends Activity {
         if (web != null) web.post(() -> web.requestFocusFromTouch());
         appsCache = null; // apps may have been installed/removed meanwhile
         if (web != null) web.evaluateJavascript("window.onTvResume && window.onTvResume()", null);
+        shown = web;
+        OverlayService.start(this);
+    }
+
+    /** The page on screen while Glass Home is in front: OverlayService's fallback when it may not draw over apps. */
+    static volatile WebView shown;
+
+    @Override
+    protected void onPause() {
+        shown = null;
+        super.onPause();
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (web != null && intent.getStringExtra("page") != null) { web.loadUrl(startUrl(intent)); return; }
         // Home pressed while already in the launcher: go back to the home page.
         if (web != null && Intent.ACTION_MAIN.equals(intent.getAction())) {
             String url = web.getUrl();
@@ -177,25 +193,44 @@ public class MainActivity extends Activity {
 
     // ---------- config ----------
 
-    private File configFile() {
-        File dir = getExternalFilesDir(null);
-        return new File(dir, "config.json");
+    static File configFile(android.content.Context ctx) {
+        return new File(ctx.getExternalFilesDir(null), "config.json");
     }
 
-    private void loadConfig() {
-        File f = configFile();
+    /** config.json on the TV, or {} if missing or broken. Also used by OverlayService. */
+    static JSONObject readConfig(android.content.Context ctx) {
+        File f = configFile(ctx);
         try {
             if (f.exists()) {
                 try (InputStream in = new FileInputStream(f)) {
-                    config = new JSONObject(readAll(in));
+                    return new JSONObject(readAll(in));
                 }
             }
+        } catch (Exception ignored) {
+        }
+        return new JSONObject();
+    }
+
+    /** What the pages get from getConfig(): the config without the Hubitat token. */
+    static String pageConfig(android.content.Context ctx, JSONObject config) {
+        try {
+            JSONObject copy = new JSONObject(config.toString());
+            JSONObject h = copy.optJSONObject("hubitat");
+            boolean hasToken = h != null && !h.optString("token").isEmpty();
+            if (h != null) h.remove("token");
+            copy.put("_hubitatReady", hasToken);
+            copy.put("_configPath", configFile(ctx).getAbsolutePath());
+            return copy.toString();
         } catch (Exception e) {
-            config = new JSONObject();
+            return "{}";
         }
     }
 
-    private static String readAll(InputStream in) throws Exception {
+    private void loadConfig() {
+        config = readConfig(this);
+    }
+
+    static String readAll(InputStream in) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
         int n;
@@ -360,17 +395,7 @@ public class MainActivity extends Activity {
         /** Config without secrets. */
         @JavascriptInterface
         public String getConfig() {
-            try {
-                JSONObject copy = new JSONObject(config.toString());
-                JSONObject h = copy.optJSONObject("hubitat");
-                boolean hasToken = h != null && !h.optString("token").isEmpty();
-                if (h != null) h.remove("token");
-                copy.put("_hubitatReady", hasToken);
-                copy.put("_configPath", configFile().getAbsolutePath());
-                return copy.toString();
-            } catch (Exception e) {
-                return "{}";
-            }
+            return pageConfig(MainActivity.this, config);
         }
 
         @JavascriptInterface

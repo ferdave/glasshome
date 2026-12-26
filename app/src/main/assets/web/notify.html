@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1920, user-scalable=no">
+<title>Glass Home notifications</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css">
+<style>html, body { background: transparent !important; }</style>
+<script src="config.default.js"></script>
+<script src="core.js"></script>
+</head>
+<!-- Drawn over other apps by OverlayService: native calls show(note) for each notification. -->
+<body data-bare>
+<div id="stage"></div>
+<script>
+(function () {
+  "use strict";
+  let open = 0, urgent = 0;
+  const report = () => GlassHome.overlayState(open, urgent > 0);
+  window.backHandlers.push(() => true); // never navigate this page away
+  window.show = function (n) {
+    open++;
+    if (n.urgent) urgent++;
+    n.onClose = () => { open--; if (n.urgent) urgent--; report(); };
+    n.onCam = () => GlassHome.openCamera(n.cam);
+    notify(n);
+    report();
+  };
+})();
+</script>
+</body>
+</html>

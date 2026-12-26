@@ -3,6 +3,11 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Notifications over other apps (granted once with adb: appops set app.glasshome.launcher SYSTEM_ALERT_WINDOW allow)
+         and the always-on listener for Hubitat events that feeds them -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <!-- Privacy screen: show whether listed tracking/ad apps are on or off (read-only) -->
     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES"
         xmlns:tools="http://schemas.android.com/tools" tools:ignore="QueryAllPackagesPermission" />
@@ -54,5 +59,13 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+        <service
+            android:name=".OverlayService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Receives smart-home events from the local hub and shows them over other apps" />
+        </service>
     </application>
 </manifest>

@@ -39,8 +39,8 @@ Camera tiles show stills refreshed every 5 s; OK opens live video full screen.
 knows, new ones marked "new"); privacy cleanup status.
 
 **Notifications** (`notify()` in `core.js`) — corner cards that leave by themselves, or a centred modal for urgent
-ones (doorbell, with a camera still and View camera / Dismiss). Shown while Glass Home is on screen; press **N** in
-the web demo to see them.
+ones (doorbell, with a camera still and View camera / Dismiss). Press **N** in the web demo to see them. On the TV they
+also show **over other apps** (Netflix, YouTube…), see [Notifications over other apps](#notifications-over-other-apps).
 
 **Privacy cleanup** — a list of tracking / ad / promo apps (`privacy-list.js`). Glass Home shows whether each
 one is on or off; `privacy.ps1` switches them off (or back on) from a PC with adb. Nothing is uninstalled.
@@ -76,6 +76,33 @@ one is on or off; `privacy.ps1` switches them off (or back on) from a PC with ad
    ```
 
    `config.json` is git-ignored — keep it private. Anything in `assets/web/config.default.js` can be overridden.
+
+### Notifications over other apps
+
+Hubitat sends every device event to the TV; the ones matching a rule in `config.json` → `notifications.rules` pop up.
+
+1. Let Glass Home draw over other apps (once, from the PC):
+
+   ```bash
+   adb shell appops set app.glasshome.launcher SYSTEM_ALERT_WINDOW allow
+   ```
+
+   Without this, notifications only show while Glass Home itself is on screen.
+2. Give the TV a fixed IP (a DHCP reservation on your router).
+3. In Hubitat → Apps → Maker API, set **URL to send device events to by POST** to `http://<tv-ip>:8095/`
+   (the port is `notifications.port`). Only the hub's IP (`hubitat.host`) may send events; add a PC's IP to
+   `notifications.allowFrom` to test with curl.
+4. Add rules (see `config.example.json`). A rule needs `attribute` and can also match `device` (Hubitat id), an exact
+   `value`, or a number `below` a limit. `title`/`body` can use `{name}` and `{value}`; `icon` is bell, door, lock,
+   battery or info; `urgent: true` makes it the centred modal that takes the remote (use it for the doorbell only);
+   `cam` adds that camera's still; `cooldown` (seconds, default 30) stops repeats.
+
+Test from a PC listed in `allowFrom`:
+
+```bash
+curl -X POST http://<tv-ip>:8095/ -H "Content-Type: application/json" \
+  -d '{"content":{"name":"pushed","value":"1","deviceId":"11","displayName":"Doorbell"}}'
+```
 
 ### Cameras (go2rtc)
 

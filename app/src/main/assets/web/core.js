@@ -133,7 +133,10 @@
         '<button class="pill focusable" data-act="close">Dismiss</button></div>' : "");
     const img = $(".note-cam", card);
     if (img) img.src = cfg.go2rtc.replace(/\/$/, "") + "/api/frame.jpeg?src=" + encodeURIComponent(n.cam) + "&t=" + Date.now();
-    let close;
+    // close() runs once, however it's triggered (button, Back, timeout, pushed out of the stack);
+    // n.onClose lets the over-other-apps page (notify.html) count what's still on screen
+    let hide, done = false;
+    const close = () => { if (done) return; done = true; hide(); if (n.onClose) n.onClose(); };
     if (n.urgent) {
       const scrim = el("div", "note-scrim");
       scrim.appendChild(card);
@@ -142,8 +145,7 @@
       window.__modal = scrim; // core navigation stays inside the modal
       const onBack = () => { close(); return true; };
       window.backHandlers.push(onBack);
-      close = () => {
-        if (!scrim.parentNode) return;
+      hide = () => {
         scrim.remove();
         window.__modal = prevModal || null;
         window.backHandlers = window.backHandlers.filter((h) => h !== onBack);
@@ -154,15 +156,16 @@
         const b = e.target.closest("[data-act]");
         if (!b) return;
         close();
-        if (b.dataset.act === "cam") location.href = "dashboard.html#cam=" + encodeURIComponent(n.cam);
+        if (b.dataset.act === "cam") n.onCam ? n.onCam() : (location.href = "dashboard.html#cam=" + encodeURIComponent(n.cam));
       });
       setTimeout(() => { if (window.__allowFocus) __allowFocus(); focusEl($(".pill", card)); }, 30);
     } else {
       let stack = $("#noteStack");
       if (!stack) { stack = el("div", "note-stack"); stack.id = "noteStack"; stage.appendChild(stack); }
+      hide = () => { card.classList.add("out"); setTimeout(() => card.remove(), 400); };
+      card._close = close;
       stack.prepend(card);
-      while (stack.children.length > 3) stack.lastChild.remove();
-      close = () => { card.classList.add("out"); setTimeout(() => card.remove(), 400); };
+      Array.from(stack.children).slice(3).forEach((c) => c._close()); // at most 3 cards
     }
     setTimeout(close, (n.seconds || (n.urgent ? 60 : 12)) * 1000);
     return close;
@@ -573,7 +576,8 @@
   document.addEventListener("DOMContentLoaded", () => {
     startClock();
     const ownScenes = document.body.hasAttribute("data-scenes"); // index/ambient start their own (with the clock)
-    if (cfg.theme === "wallpapers") startWallpaper();
+    if (document.body.hasAttribute("data-bare")) { /* notify.html: see-through, no background */ }
+    else if (cfg.theme === "wallpapers") startWallpaper();
     else if (!ownScenes) {
       // other pages: the current scene's photo, no clock
       const st = $("#stage"), w = el("div", "wall show");
