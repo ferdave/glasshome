@@ -55,9 +55,26 @@
     inputs: () => { try { return G ? JSON.parse(G.listInputs()) : [{ id: "hdmi1", label: "HDMI 1", connected: true }, { id: "hdmi2", label: "HDMI 2", connected: false }]; } catch (e) { return []; } },
     openInput: (id) => G && G.openInput(id),
     picture: () => G && G.openPicture(),
-    packageStates: (list) => { try { return G ? JSON.parse(G.packageStates(JSON.stringify(list))) : {}; } catch (e) { return {}; } }
+    packageStates: (list) => { try { return G ? JSON.parse(G.packageStates(JSON.stringify(list))) : {}; } catch (e) { return {}; } },
+    // go2rtc camera list {"name": {...}}; native on the TV (no CORS there), plain fetch in a browser preview
+    streams: () => {
+      if (G && G.go2rtcStreams) return call("go2rtcStreams").then(parse);
+      if (G) return Promise.reject(new Error("Update the Glass Home app to list cameras"));
+      return fetch(String(cfg.go2rtc).replace(/\/$/, "") + "/api/streams").then((r) => r.json());
+    }
   };
   window.api = api;
+
+  // ---------- cameras picked in Glass Home settings ----------
+  // Pref "cameras" = ordered list of go2rtc stream names to show. It replaces config.json's list;
+  // a camera's other settings (mjpeg, live, doorbell, name) still come from config.json by src.
+  cfg.configCameras = cfg.cameras || [];
+  const camName = (src) => String(src).replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+  window.camName = camName;
+  const picked = parse(api.getPref("cameras"));
+  if (Array.isArray(picked)) {
+    cfg.cameras = picked.map((src) => Object.assign({ name: camName(src) }, cfg.configCameras.find((c) => c.src === src), { src }));
+  }
 
   // ---------- stage scaling + body classes ----------
   function fit() {
@@ -91,6 +108,66 @@
     t._h = setTimeout(() => t.classList.remove("show"), 2600);
   }
   window.toast = toast;
+
+  // ---------- notifications ----------
+  // notify({ title, body, icon: "bell"|"door"|"lock"|"battery"|"info", cam: "<go2rtc src>", urgent })
+  // urgent: a centred modal that takes the remote until Dismiss/Back (doorbell); otherwise a card in
+  // the top-right corner that leaves by itself and doesn't steal the selection.
+  const NOTE_ICONS = {
+    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+    door: '<path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17"/><path d="M4 21h16"/><circle cx="14.5" cy="12" r="0.8" fill="currentColor"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
+    battery: '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/><path d="M5 10v4"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/>'
+  };
+  function notify(n) {
+    const stage = $("#stage");
+    if (!stage) return;
+    const ic = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + (NOTE_ICONS[n.icon] || NOTE_ICONS.info) + "</svg>";
+    const card = el("div", "note glass" + (n.urgent ? " urgent" : ""));
+    card.setAttribute("role", n.urgent ? "alertdialog" : "status");
+    card.innerHTML = (n.cam && cfg.go2rtc ? '<img class="note-cam" alt="">' : "") +
+      '<div class="note-row"><span class="note-ic">' + ic + '</span><div class="note-txt"><b>' + esc(n.title) + "</b>" +
+      (n.body ? "<span>" + esc(n.body) + "</span>" : "") + '</div><span class="note-time">' + fmtTime(new Date()) + "</span></div>" +
+      (n.urgent ? '<div class="note-btns">' + (n.cam ? '<button class="pill focusable" data-act="cam">View camera</button>' : "") +
+        '<button class="pill focusable" data-act="close">Dismiss</button></div>' : "");
+    const img = $(".note-cam", card);
+    if (img) img.src = cfg.go2rtc.replace(/\/$/, "") + "/api/frame.jpeg?src=" + encodeURIComponent(n.cam) + "&t=" + Date.now();
+    let close;
+    if (n.urgent) {
+      const scrim = el("div", "note-scrim");
+      scrim.appendChild(card);
+      stage.appendChild(scrim);
+      const prev = document.activeElement, prevModal = window.__modal;
+      window.__modal = scrim; // core navigation stays inside the modal
+      const onBack = () => { close(); return true; };
+      window.backHandlers.push(onBack);
+      close = () => {
+        if (!scrim.parentNode) return;
+        scrim.remove();
+        window.__modal = prevModal || null;
+        window.backHandlers = window.backHandlers.filter((h) => h !== onBack);
+        if (window.__allowFocus) __allowFocus(); // index.html blocks focus changes it didn't ask for
+        if (prev && prev.focus) prev.focus({ preventScroll: true });
+      };
+      card.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-act]");
+        if (!b) return;
+        close();
+        if (b.dataset.act === "cam") location.href = "dashboard.html#cam=" + encodeURIComponent(n.cam);
+      });
+      setTimeout(() => { if (window.__allowFocus) __allowFocus(); focusEl($(".pill", card)); }, 30);
+    } else {
+      let stack = $("#noteStack");
+      if (!stack) { stack = el("div", "note-stack"); stack.id = "noteStack"; stage.appendChild(stack); }
+      stack.prepend(card);
+      while (stack.children.length > 3) stack.lastChild.remove();
+      close = () => { card.classList.add("out"); setTimeout(() => card.remove(), 400); };
+    }
+    setTimeout(close, (n.seconds || (n.urgent ? 60 : 12)) * 1000);
+    return close;
+  }
+  window.notify = notify;
 
   // ---------- battery gauge ----------
   // Small battery icon whose fill shrinks with the level: green ≥ 50 %, yellow 20–49 %, red < 20 %.

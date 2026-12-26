@@ -34,6 +34,13 @@
         <div class="pills" id="scenePills"></div>
       </section>
 
+      <!-- Cameras -->
+      <section class="setcard glass">
+        <h2>Cameras</h2>
+        <p class="sub" id="camStatus">Looking for cameras on go2rtc…</p>
+        <div class="pills" id="camPills"></div>
+      </section>
+
       <!-- Privacy -->
       <section class="setcard glass">
         <h2>Privacy cleanup</h2>
@@ -69,6 +76,48 @@
     });
   }
 
+  // ---------- cameras ----------
+  // Every camera go2rtc knows, plus any in config.json; OK turns one on or off. Turned-on cameras
+  // are saved as the "cameras" pref (read by core.js), in this order. New cameras start off.
+  const camOn = new Set((cfg.cameras || []).map((c) => c.src));
+  let camAll = [];
+  async function loadCams() {
+    // go2rtc helper streams that config.json uses for another camera's video aren't cameras of their own
+    const helpers = new Set(cfg.configCameras.flatMap((c) => [c.mjpeg, c.live]).filter((s) => s && !camOn.has(s)));
+    let found = [], msg;
+    try {
+      found = Object.keys((await api.streams()) || {}).filter((s) => !helpers.has(s));
+      msg = found.length + " cameras on go2rtc. Select one and press OK to turn it on or off; the dashboard shows the ones that are on.";
+    } catch (e) {
+      msg = cfg.go2rtc ? "Can't reach go2rtc at " + cfg.go2rtc.replace(/^https?:\/\//, "") + " (" + e.message + "). Showing the cameras from config.json."
+        : "go2rtc isn't set up in config.json yet.";
+    }
+    camAll = cfg.configCameras.map((c) => c.src);
+    (cfg.cameras || []).concat(found.map((src) => ({ src }))).forEach((c) => { if (camAll.indexOf(c.src) < 0) camAll.push(c.src); });
+    $("#camStatus").textContent = msg;
+    paintCams();
+  }
+  function paintCams(keep) {
+    const box = $("#camPills");
+    box.innerHTML = "";
+    camAll.forEach((src) => {
+      const known = cfg.configCameras.find((c) => c.src === src);
+      const fresh = !known && !camOn.has(src);
+      const b = el("button", "pill focusable" + (camOn.has(src) ? " on" : ""),
+        (camOn.has(src) ? "✓ " : "") + esc(known ? known.name : camName(src)) + (fresh ? ' <small class="new">new</small>' : ""));
+      b.setAttribute("aria-pressed", camOn.has(src));
+      b.dataset.src = src;
+      b.addEventListener("click", () => {
+        camOn.has(src) ? camOn.delete(src) : camOn.add(src);
+        api.setPref("cameras", JSON.stringify(camAll.filter((s) => camOn.has(s))));
+        paintCams(src);
+        toast((known ? known.name : camName(src)) + (camOn.has(src) ? " on" : " off"));
+      });
+      box.appendChild(b);
+    });
+    if (keep) focusEl(box.querySelector('[data-src="' + CSS.escape(keep) + '"]'));
+  }
+
   // ---------- privacy ----------
   function paintPrivacy() {
     const list = window.PRIVACY_LIST || [];
@@ -94,6 +143,7 @@
 
   document.addEventListener("DOMContentLoaded", async () => {
     paintScenes();
+    loadCams();
     paintPrivacy();
     setTimeout(() => focusEl($("#scenePills .pill.on") || $("#scenePills .pill")), 200);
   });

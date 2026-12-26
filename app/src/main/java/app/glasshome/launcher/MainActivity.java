@@ -324,6 +324,10 @@ public class MainActivity extends Activity {
         if (!SAFE_PATH.matcher(path).matches() || path.contains("..")) throw new IllegalArgumentException("bad path");
         String url = "http://" + h.getString("host") + "/apps/api/" + h.getString("appId") + "/" + path
                 + "?access_token=" + URLEncoder.encode(h.getString("token"), "UTF-8");
+        return httpGet(url, "Hubitat");
+    }
+
+    private static String httpGet(String url, String what) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(5000);
         c.setReadTimeout(8000);
@@ -331,11 +335,18 @@ public class MainActivity extends Activity {
             int code = c.getResponseCode();
             InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream();
             String body = in == null ? "" : readAll(in);
-            if (code >= 400) throw new IllegalStateException("Hubitat HTTP " + code);
+            if (code >= 400) throw new IllegalStateException(what + " HTTP " + code);
             return body;
         } finally {
             c.disconnect();
         }
+    }
+
+    /** go2rtc's camera list. Fetched here because the pages (file://) can't read it: go2rtc sends no CORS header by default. */
+    private String go2rtcStreams() throws Exception {
+        String base = config.optString("go2rtc").replaceAll("/+$", "");
+        if (!base.matches("^https?://[^?#\\s]+$")) throw new IllegalStateException("go2rtc is not configured");
+        return httpGet(base + "/api/streams", "go2rtc");
     }
 
     private void callback(String id, boolean ok, String body) {
@@ -410,6 +421,18 @@ public class MainActivity extends Activity {
             io.execute(() -> {
                 try {
                     callback(cbId, true, hubitat(path));
+                } catch (Exception e) {
+                    callback(cbId, false, String.valueOf(e.getMessage()));
+                }
+            });
+        }
+
+        /** {"<stream name>": {...}, ...} from go2rtc, for the camera picker in settings. Result arrives via __glassCb. */
+        @JavascriptInterface
+        public void go2rtcStreams(String cbId) {
+            io.execute(() -> {
+                try {
+                    callback(cbId, true, MainActivity.this.go2rtcStreams());
                 } catch (Exception e) {
                     callback(cbId, false, String.valueOf(e.getMessage()));
                 }

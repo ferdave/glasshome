@@ -35,7 +35,12 @@ Camera tiles show stills refreshed every 5 s; OK opens live video full screen.
 **Weather** (`weather.html`) — Now · Hourly (temperature curve, chance of precipitation and mm per hour, any of
 7 days) · 7-day. Data by [Open-Meteo](https://open-meteo.com) (CC BY 4.0).
 
-**Settings** (`settings.html`) — choose a fixed scene or Auto; privacy cleanup status.
+**Settings** (`settings.html`) — choose a fixed scene or Auto; turn cameras on or off (lists every camera go2rtc
+knows, new ones marked "new"); privacy cleanup status.
+
+**Notifications** (`notify()` in `core.js`) — corner cards that leave by themselves, or a centred modal for urgent
+ones (doorbell, with a camera still and View camera / Dismiss). Shown while Glass Home is on screen; press **N** in
+the web demo to see them.
 
 **Privacy cleanup** — a list of tracking / ad / promo apps (`privacy-list.js`). Glass Home shows whether each
 one is on or off; `privacy.ps1` switches them off (or back on) from a PC with adb. Nothing is uninstalled.

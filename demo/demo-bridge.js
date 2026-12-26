@@ -91,6 +91,14 @@
     openSettings: function () { say("Demo: on the TV this opens Android settings"); },
     openTvSettings: function () { say("Demo: on the TV this opens Android settings"); },
     hub: function (path, cbId) { reply(cbId, function () { return hub(path); }); },
+    // Fake go2rtc /api/streams: the five cameras above plus two the TV hasn't been told about yet
+    go2rtcStreams: function (cbId) {
+      reply(cbId, function () {
+        var o = {};
+        ["lakefront", "dock", "ridge", "valley", "trail", "side_gate", "garage"].forEach(function (s) { o[s] = { producers: [] }; });
+        return o;
+      });
+    },
     listWallpapers: function () { return "{}"; },
     getPref: function (k) { try { return localStorage.getItem("pref." + k) || ""; } catch (e) { return ""; } },
     setPref: function (k, v) { try { localStorage.setItem("pref." + k, v == null ? "" : v); } catch (e) {} },
@@ -145,6 +153,18 @@
     }
   });
 
+  // ---------- sample notifications: press N ----------
+  var NOTES = [
+    { urgent: true, icon: "bell", title: "Someone's at the front door", body: "Doorbell pressed", cam: "lakefront" },
+    { icon: "door", title: "Front door opened", body: "Front door sensor" },
+    { icon: "lock", title: "Front door is unlocked", body: "Unlocked for 10 minutes" },
+    { icon: "battery", title: "Garage sensor battery low", body: "34% left" }
+  ];
+  var noteIdx = 0;
+  document.addEventListener("keydown", function (e) {
+    if ((e.key === "n" || e.key === "N") && window.notify) window.notify(NOTES[noteIdx++ % NOTES.length]);
+  });
+
   // ---------- demo bar ----------
   document.addEventListener("DOMContentLoaded", function () {
     var css = document.createElement("style");
@@ -167,7 +187,7 @@
     bar.id = "demobar";
     bar.innerHTML =
       "<span><b>Glass Home</b> web demo</span>" +
-      "<span class=\"k\"><kbd>←↑→↓</kbd> move · <kbd>Enter</kbd> OK · <kbd>Esc</kbd> back</span>" +
+      "<span class=\"k\"><kbd>←↑→↓</kbd> move · <kbd>Enter</kbd> OK · <kbd>Esc</kbd> back · <kbd>N</kbd> notification</span>" +
       "<a href=\"" + REPO + "\" target=\"_blank\" rel=\"noopener\">GitHub ↗</a>" +
       "<button type=\"button\" aria-label=\"Hide demo bar\">×</button>";
     bar.querySelector("button").addEventListener("click", function () { bar.remove(); });
