@@ -100,6 +100,13 @@
       });
     },
     listWallpapers: function () { return "{}"; },
+    // Fake NAS folder: the scene photos stand in for your own, sorted into time-of-day / weather folders
+    nasWallpapers: function (cbId) {
+      reply(cbId, function () {
+        return { morning: ["scenes/scene-dawn.jpg"], day: ["scenes/scene-water.jpg"], evening: ["scenes/scene-golden.jpg"],
+          night: ["scenes/scene-night.jpg"], rain: ["scenes/scene-fog.jpg"], snow: ["scenes/scene-fog.jpg"] };
+      });
+    },
     getPref: function (k) { try { return localStorage.getItem("pref." + k) || ""; } catch (e) { return ""; } },
     setPref: function (k, v) { try { localStorage.setItem("pref." + k, v == null ? "" : v); } catch (e) {} },
     listInputs: function () {
@@ -153,6 +160,47 @@
     }
   });
 
+  // ---------- mockup: force the weather (rain/snow/fog/clear) ----------
+  var WX = { clear: 0, rain: 63, snow: 73, fog: 45 };
+  var wxPick = "live";
+  try { wxPick = localStorage.getItem("demo.wx") || "live"; } catch (e) {}
+  if (WX[wxPick] != null) {
+    var realFetch = window.fetch.bind(window);
+    window.fetch = function (u, o) {
+      if (String(u).indexOf("api.open-meteo.com/v1/forecast") < 0) return realFetch(u, o);
+      var code = WX[wxPick];
+      return realFetch(u, o).then(function (r) { if (!r.ok) throw new Error("HTTP " + r.status); return r.json(); }).then(function (j) {
+        j.current.weather_code = code;
+        return j;
+      }, function () { return fakeForecast(code); }) /* offline or rate-limited */.then(function (j) { return new Response(JSON.stringify(j), { headers: { "Content-Type": "application/json" } }); });
+    };
+  }
+
+  function fakeForecast(code) {
+    var now = new Date(), pad = function (n) { return (n < 10 ? "0" : "") + n; };
+    var iso = function (d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); };
+    var h = { time: [], temperature_2m: [], apparent_temperature: [], precipitation_probability: [], precipitation: [], weather_code: [], is_day: [] };
+    var d = { time: [], weather_code: [], temperature_2m_max: [], temperature_2m_min: [], precipitation_sum: [], snowfall_sum: [], precipitation_probability_max: [], sunrise: [], sunset: [] };
+    for (var i = 0; i < 7 * 24; i++) {
+      var t = new Date(now.getFullYear(), now.getMonth(), now.getDate(), i);
+      h.time.push(iso(t) + "T" + pad(t.getHours()) + ":00");
+      h.temperature_2m.push(2 + 4 * Math.sin((t.getHours() - 9) / 24 * 6.28));
+      h.apparent_temperature.push(h.temperature_2m[i] - 3);
+      h.precipitation_probability.push(code ? 70 : 5);
+      h.precipitation.push(code ? 0.6 : 0);
+      h.weather_code.push(code);
+      h.is_day.push(t.getHours() > 7 && t.getHours() < 17 ? 1 : 0);
+    }
+    for (var j = 0; j < 7; j++) {
+      var day = iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() + j));
+      d.time.push(day); d.weather_code.push(code); d.temperature_2m_max.push(6); d.temperature_2m_min.push(-2);
+      d.precipitation_sum.push(code ? 4 : 0); d.snowfall_sum.push(code === 73 ? 3 : 0); d.precipitation_probability_max.push(code ? 80 : 5);
+      d.sunrise.push(day + "T07:50"); d.sunset.push(day + "T16:50");
+    }
+    return { current: { weather_code: code, temperature_2m: 2, apparent_temperature: -1, relative_humidity_2m: 88, dew_point_2m: 0,
+      wind_speed_10m: 14, wind_direction_10m: 250, wind_gusts_10m: 30, uv_index: 1, is_day: 1 }, hourly: h, daily: d };
+  }
+
   // ---------- sample notifications: press N ----------
   var NOTES = [
     { urgent: true, icon: "bell", title: "Someone's at the front door", body: "Doorbell pressed", cam: "lakefront" },
@@ -164,6 +212,53 @@
   document.addEventListener("keydown", function (e) {
     if ((e.key === "n" || e.key === "N") && window.notify) window.notify(NOTES[noteIdx++ % NOTES.length]);
   });
+
+  // ---------- mockup panel: flip pages, time of day, weather and background ----------
+  function mockupPanel() {
+    function get(k, d) { try { return localStorage.getItem(k) || d; } catch (e) { return d; } }
+    function put(k, v) { try { localStorage.setItem(k, v); localStorage.removeItem("glass.wx2"); } catch (e) {} location.reload(); }
+    var page = (location.pathname.split("/").pop() || "index.html").replace(/\.html$/, "") || "index";
+    var groups = [
+      ["Page", page, [["index", "Home"], ["weather", "Weather"], ["dashboard", "Dashboard"], ["settings", "Settings"], ["ambient", "Screensaver"]],
+        function (v) { location.href = v + ".html"; }],
+      ["Time", get("pref.scene", "auto"), [["auto", "Auto"], ["dawn", "Dawn"], ["water", "Day"], ["golden", "Golden hour"], ["night", "Night"], ["fog", "Grey day"]],
+        function (v) { put("pref.scene", v); }],
+      ["Weather", wxPick, [["live", "Live"], ["clear", "Clear"], ["rain", "Rain"], ["snow", "Snow"], ["fog", "Fog"]],
+        function (v) { put("demo.wx", v); }],
+      ["Background", get("pref.theme", "scenes"), [["scenes", "Scenes"], ["wallpapers", "NAS photos"]],
+        function (v) { put("pref.theme", v); }]
+    ];
+    var css = document.createElement("style");
+    css.textContent =
+      "#mockup{position:fixed;z-index:2147483000;left:10px;top:10px;display:flex;flex-wrap:wrap;gap:6px 14px;max-width:calc(100% - 420px);" +
+      "padding:8px 12px;border-radius:14px;font:500 13px/1.2 system-ui,-apple-system,Segoe UI,sans-serif;color:#fff;" +
+      "background:rgba(20,22,28,.6);border:1px solid rgba(255,255,255,.18);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}" +
+      "#mockup .g{display:flex;gap:4px;align-items:center}#mockup .l{opacity:.7;margin-right:2px}" +
+      "#mockup button{all:unset;cursor:pointer;padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.12)}" +
+      "#mockup button.on{background:#fff;color:#111;font-weight:600}#mockup button:focus-visible{outline:2px solid #fff;outline-offset:2px}" +
+      "@media (max-width:900px){#mockup{max-width:calc(100% - 20px);top:auto;bottom:40px}}";
+    document.head.appendChild(css);
+    var box = document.createElement("div");
+    box.id = "mockup";
+    box.setAttribute("aria-label", "Mockup controls");
+    groups.forEach(function (g) {
+      var row = document.createElement("div");
+      row.className = "g";
+      row.innerHTML = "<span class=\"l\">" + g[0] + "</span>";
+      g[2].forEach(function (o) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.textContent = o[1];
+        if (o[0] === g[1]) { b.className = "on"; b.setAttribute("aria-pressed", "true"); }
+        b.addEventListener("click", function (e) { e.stopPropagation(); g[3](o[0]); });
+        row.appendChild(b);
+      });
+      box.appendChild(row);
+    });
+    // clicks on the panel shouldn't count as remote presses (the screensaver leaves on any key)
+    box.addEventListener("keydown", function (e) { e.stopPropagation(); }, true);
+    document.body.appendChild(box);
+  }
 
   // ---------- demo bar ----------
   document.addEventListener("DOMContentLoaded", function () {
@@ -198,5 +293,6 @@
     note.textContent = "Demo notes: smart-home devices and cameras are simulated. The dock's bounce and edge fade " +
       "(hinting at more apps) are only in this web demo, not in the TV app.";
     document.body.appendChild(note);
+    mockupPanel();
   });
 })();

@@ -22,6 +22,12 @@ deploy command `npx wrangler deploy`).
   position and the weather at your location; the scenery is drawn in front of the clock digits.
   Adapted from [couch-tv](https://github.com/Seagey/couch-tv) (MIT).
 - Date + current weather line (opens the weather screen).
+- **Weather effects** — when it's raining, snowing or foggy outside, drops on the glass, snow or haze show in
+  front of the home screen, screensaver and weather page (Settings can turn them off).
+- **Photos instead of scenes** (Settings → Background) — from the TV's own folders or a NAS folder shared over
+  HTTP with a file listing (`"wallpapers": { "nas": "http://nas.local/wallpapers/" }` in config.json). Photos in
+  that folder show any time; subfolders named `morning`, `day`, `evening`, `night`, `rain`, `snow` follow the time
+  and the weather. SMB/NFS shares can't be read directly: serve the folder over HTTP (Synology Web Station, nginx…).
 - **Quick buttons**: HDMI/AV inputs, the TV's picture settings, a screensaver (the scene + clock full screen),
   all apps, Glass Home settings.
 - **Smart-home widget (3×3)**: lock (with battery), two camera stills, five lights (OK toggles), a temperature
@@ -35,8 +41,9 @@ Camera tiles show stills refreshed every 5 s; OK opens live video full screen.
 **Weather** (`weather.html`) — Now · Hourly (temperature curve, chance of precipitation and mm per hour, any of
 7 days) · 7-day. Data by [Open-Meteo](https://open-meteo.com) (CC BY 4.0).
 
-**Settings** (`settings.html`) — choose a fixed scene or Auto; turn cameras on or off (lists every camera go2rtc
-knows, new ones marked "new"); privacy cleanup status.
+**Settings** (`settings.html`) — background (scenes or photos), a fixed scene or Auto, weather effects on/off;
+turn cameras on or off (lists every camera go2rtc knows, new ones marked "new"); privacy cleanup status
+(collapsed, at the bottom).
 
 **Notifications** (`notify()` in `core.js`) — corner cards that leave by themselves, or a centred modal for urgent
 ones (doorbell, with a camera still and View camera / Dismiss). Press **N** in the web demo to see them. On the TV they

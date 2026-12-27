@@ -56,6 +56,8 @@
     openInput: (id) => G && G.openInput(id),
     picture: () => G && G.openPicture(),
     packageStates: (list) => { try { return G ? JSON.parse(G.packageStates(JSON.stringify(list))) : {}; } catch (e) { return {}; } },
+    // wallpaper sets from the NAS folder in config.json (none in a browser preview)
+    nas: () => (G && G.nasWallpapers ? call("nasWallpapers").then(parse) : Promise.resolve({})),
     // go2rtc camera list {"name": {...}}; native on the TV (no CORS there), plain fetch in a browser preview
     streams: () => {
       if (G && G.go2rtcStreams) return call("go2rtcStreams").then(parse);
@@ -64,6 +66,9 @@
     }
   };
   window.api = api;
+
+  // Background picked in Glass Home settings ("scenes" or "wallpapers") wins over config.json
+  cfg.theme = api.getPref("theme") || cfg.theme;
 
   // ---------- cameras picked in Glass Home settings ----------
   // Pref "cameras" = ordered list of go2rtc stream names to show. It replaces config.json's list;
@@ -264,7 +269,7 @@
       "&forecast_days=7&wind_speed_unit=kmh";
     const aUrl = "https://air-quality-api.open-meteo.com/v1/air-quality?" + q + "&current=us_aqi";
     const [f, a] = await Promise.all([
-      fetch(fUrl).then((r) => r.json()),
+      fetch(fUrl).then((r) => { if (!r.ok) throw new Error("Weather HTTP " + r.status); return r.json(); }),
       fetch(aUrl).then((r) => r.json()).catch(() => null)
     ]);
     const d = { f, aqi: a && a.current ? a.current.us_aqi : null };
@@ -274,13 +279,16 @@
   window.weather = weather;
 
   // ---------- wallpapers: rotate, crossfade, match time of day + weather ----------
-  function wallSets() {
+  let nasSets = null; // read once per page
+  async function wallSets() {
+    if (!nasSets) nasSets = api.nas().catch((e) => { console.log("NAS wallpapers: " + e.message); return {}; });
     const local = api.wallpapers();
     const urls = (cfg.wallpapers && cfg.wallpapers.urls) || {};
     const sets = {};
-    [local, urls].forEach((src) => Object.keys(src).forEach((k) => { sets[k] = (sets[k] || []).concat(src[k] || []); }));
+    [local, urls, (await nasSets) || {}].forEach((src) => Object.keys(src).forEach((k) => { sets[k] = (sets[k] || []).concat(src[k] || []); }));
     return sets;
   }
+  window.wallSets = wallSets;
   function period(now, sunrise, sunset) {
     const H = 3600e3;
     if (now < sunrise - 0.5 * H || now > sunset + H) return "night";
@@ -289,7 +297,7 @@
     return "day";
   }
   async function pickSet() {
-    const sets = wallSets();
+    const sets = await wallSets();
     const any = Object.values(sets).flat();
     if (!any.length) return [];
     let per = "day", kind = "cloud";
@@ -465,6 +473,113 @@
   }
   window.startScenes = startScenes;
 
+  // ---------- weather effects: rain, snow or fog over the background ----------
+  // On pages with <body data-wxfx> (home, screensaver, weather). Follows the live weather, checked
+  // every 10 min; Glass Home settings can turn it off. Drawn under the clock, widget and dock.
+  function wxKind(code) {
+    if (code === 45 || code === 48) return "fog";
+    const k = WMO(code)[1];
+    return k === "rain" || k === "snow" ? k : null;
+  }
+  window.wxKind = wxKind;
+  function startWeatherFx() {
+    const stage = $("#stage");
+    if (!stage || api.getPref("wxfx") === "off") return;
+    // In front of everything (like weather on the window you look through); pop-up notifications stay above it
+    const box = el("div", "wxfx");
+    stage.appendChild(box);
+    const cv = el("canvas");
+    cv.width = 1920; cv.height = 1080;
+    box.appendChild(cv);
+    const g = cv.getContext("2d");
+    const still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    // Drop and flake images drawn once, then stamped: far cheaper per frame on a TV than drawing gradients
+    function sprite(r, paint) {
+      const c = el("canvas");
+      c.width = c.height = Math.ceil(r * 2 + 4);
+      paint(c.getContext("2d"), c.width / 2, r);
+      return c;
+    }
+    const drop = [], flake = [];
+    for (let r = 1; r <= 12; r++) {
+      drop[r] = sprite(r, (x, m, r) => {
+        x.beginPath(); x.arc(m, m, r, 0, 7);
+        x.fillStyle = "rgba(255,255,255,0.14)"; x.fill();
+        x.lineWidth = Math.max(1, r * 0.22);
+        x.strokeStyle = "rgba(0,0,0,0.45)"; x.beginPath(); x.arc(m, m, r * 0.9, Math.PI * 1.1, Math.PI * 1.9); x.stroke(); // dark rim on top
+        x.strokeStyle = "rgba(255,255,255,0.75)"; x.beginPath(); x.arc(m, m, r * 0.8, Math.PI * 0.15, Math.PI * 0.85); x.stroke(); // light caught at the bottom
+        x.fillStyle = "rgba(255,255,255,0.85)"; x.beginPath(); x.arc(m - r * 0.35, m - r * 0.35, Math.max(0.6, r * 0.18), 0, 7); x.fill(); // glint
+      });
+      flake[r] = sprite(r, (x, m, r) => {
+        const gr = x.createRadialGradient(m, m, 0, m, m, r);
+        gr.addColorStop(0, "rgba(255,255,255,0.95)"); gr.addColorStop(0.45, "rgba(255,255,255,0.6)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+        x.fillStyle = gr; x.fillRect(0, 0, m * 2, m * 2);
+      });
+    }
+    let kind, beads = [], drips = [], fall = [], raf = 0, last = 0;
+    const bead = () => ({ x: rnd(0, 1920), y: rnd(0, 1080), r: Math.round(Math.random() < 0.7 ? rnd(2, 5) : rnd(5, 10)), a: 1 });
+    const drip = () => ({ x: rnd(0, 1920), y: rnd(-300, 600), r: Math.round(rnd(8, 12)), v: 0, wait: rnd(0, 200) });
+    function set(k) {
+      kind = k;
+      box.className = "wxfx" + (k ? " " + k : "");
+      cancelAnimationFrame(raf);
+      g.clearRect(0, 0, 1920, 1080);
+      beads = k === "rain" ? Array.from({ length: 380 }, bead) : [];
+      drips = k === "rain" && !still ? Array.from({ length: 16 }, drip) : [];
+      fall = still ? [] : k === "rain" ? Array.from({ length: 70 }, () => ({ x: rnd(0, 2100), y: rnd(0, 1080), s: Math.random() }))
+        : k === "snow" ? Array.from({ length: 140 }, () => ({ x: rnd(0, 1920), y: rnd(0, 1080), s: Math.random() })) : [];
+      if (k === "rain" || k === "snow") still ? frame(0) : (raf = requestAnimationFrame(frame));
+    }
+    function stamp(img, x, y, r) { g.drawImage(img[r], x - img[r].width / 2, y - img[r].height / 2); }
+    function frame(t) {
+      const dt = Math.min(50, t - (last || t)) / 16.7; // frames' worth of movement, so speed doesn't depend on the TV's frame rate
+      last = t;
+      g.clearRect(0, 0, 1920, 1080);
+      if (kind === "rain") {
+        g.strokeStyle = "rgba(215,228,240,0.16)"; // a little rain falling outside, behind the drops on the glass
+        g.lineWidth = 1.4;
+        g.beginPath();
+        for (const d of fall) {
+          const v = 26 + d.s * 16;
+          d.y += v * dt; d.x -= v * 0.15 * dt;
+          if (d.y > 1100) { d.y = -40; d.x = rnd(0, 2100); }
+          g.moveTo(d.x, d.y); g.lineTo(d.x + v * 0.2, d.y - v * 1.3);
+        }
+        g.stroke();
+        if (Math.random() < 0.25 * dt) beads[Math.floor(rnd(0, beads.length))] = bead(); // new drops land on the glass
+        for (const b of beads) stamp(drop, b.x, b.y, b.r);
+        for (const d of drips) { // drops that grow heavy and run down, stopping and starting, leaving a trail
+          if (d.wait > 0) { d.wait -= dt; } else {
+            d.v = Math.min(9, d.v + 0.35 * dt);
+            if (Math.random() < 0.02 * dt) { d.v = 0; d.wait = rnd(10, 60); }
+            const y0 = d.y;
+            d.y += d.v * dt; d.x += rnd(-0.6, 0.6);
+            if (Math.floor(d.y / 18) !== Math.floor(y0 / 18) && Math.random() < 0.7) {
+              beads[Math.floor(rnd(0, beads.length))] = { x: d.x + rnd(-2, 2), y: y0, r: Math.round(rnd(1, 3)), a: 1 };
+            }
+            if (d.y > 1100) Object.assign(d, drip(), { y: rnd(-200, -20) });
+          }
+          g.save(); g.translate(d.x, d.y); g.scale(1, 1.3); stamp(drop, 0, 0, d.r); g.restore();
+        }
+      } else if (kind === "snow") {
+        for (const d of fall) {
+          d.y += (0.8 + d.s * 1.8) * dt;
+          d.x += Math.sin(t / 1400 + d.s * 9) * 0.7 * dt;
+          if (d.y > 1100) { d.y = -20; d.x = rnd(0, 1920); }
+          const r = d.s > 0.93 ? 9 + Math.round(d.s * 3) : 2 + Math.round(d.s * 3); // a few big soft flakes close to the glass
+          g.globalAlpha = d.s > 0.93 ? 0.45 : 0.9;
+          stamp(flake, d.x, d.y, r);
+        }
+        g.globalAlpha = 1;
+      }
+      if (!still) raf = requestAnimationFrame(frame);
+    }
+    const update = () => weather().then((w) => { const k = wxKind(w.f.current.weather_code); if (k !== kind) set(k); }, () => {});
+    update();
+    setInterval(update, 10 * 60 * 1000);
+  }
+
   // ---------- remote control: spatial navigation ----------
   function visible(e) {
     if (e.offsetParent === null) return false;
@@ -587,6 +702,7 @@
       const fb = st && $(".wall-fallback", st);
       if (st) st.insertBefore(w, fb ? fb.nextSibling : st.firstChild);
     }
+    if (document.body.hasAttribute("data-wxfx")) startWeatherFx();
     setTimeout(() => { if (!focusables().includes(document.activeElement)) move("r"); }, 300);
   });
 })();

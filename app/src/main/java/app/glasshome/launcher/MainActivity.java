@@ -362,7 +362,7 @@ public class MainActivity extends Activity {
         return httpGet(url, "Hubitat");
     }
 
-    private static String httpGet(String url, String what) throws Exception {
+    static String httpGet(String url, String what) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(5000);
         c.setReadTimeout(8000);
@@ -458,6 +458,18 @@ public class MainActivity extends Activity {
             io.execute(() -> {
                 try {
                     callback(cbId, true, MainActivity.this.go2rtcStreams());
+                } catch (Exception e) {
+                    callback(cbId, false, String.valueOf(e.getMessage()));
+                }
+            });
+        }
+
+        /** Wallpaper sets from the NAS folder in config.json (see NasFolder). Result arrives via __glassCb. */
+        @JavascriptInterface
+        public void nasWallpapers(String cbId) {
+            io.execute(() -> {
+                try {
+                    callback(cbId, true, NasFolder.list(config).toString());
                 } catch (Exception e) {
                     callback(cbId, false, String.valueOf(e.getMessage()));
                 }
