@@ -32,6 +32,18 @@
         <h2>Background</h2>
         <div class="pills" id="themePills"></div>
         <p class="sub" id="themeStatus"></p>
+        <h3>NAS photo folder</h3>
+        <p class="sub" id="nasStatus"></p>
+        <div class="pills">
+          <input class="pill focusable nasaddr" id="nasAddr" type="url" inputmode="url" spellcheck="false" autocomplete="off"
+                 placeholder="http://192.168.1.50/photos/" aria-label="NAS folder address">
+          <button class="pill focusable" id="nasGo">Browse</button>
+          <button class="pill focusable hidden" id="nasOff">Stop using the NAS</button>
+        </div>
+        <div class="hidden" id="nasBrowse">
+          <p class="sub" id="nasHere"></p>
+          <div class="pills" id="nasDirs"></div>
+        </div>
         <h3>Scene</h3>
         <p class="sub">Auto picks the scene from the sun and the weather at your location: night, dawn, golden hour, a clear day (waterline) or a grey/wet day (fog).</p>
         <div class="pills" id="scenePills"></div>
@@ -140,12 +152,49 @@
     choice("#themePills", [["scenes", "Scenes + glass clock"], ["wallpapers", "Photos"]], cfg.theme === "wallpapers" ? "wallpapers" : "scenes", (id, name) => {
       api.setPref("theme", id); cfg.theme = id; paintTheme(); toast("Background: " + name);
     });
-    const nas = cfg.wallpapers && cfg.wallpapers.nas;
+    const nas = nasNow();
     let n = 0;
     try { n = Object.values(await wallSets()).flat().length; } catch (e) {}
-    $("#themeStatus").textContent = (n ? n + " photos" : "No photos yet") + (nas ? " · NAS folder " + nas : " · add a NAS folder (wallpapers.nas) in config.json or copy photos to the TV") +
+    $("#themeStatus").textContent = (n ? n + " photos" : "No photos yet") + (nas ? " · NAS folder " + nas : " · pick a NAS folder below or copy photos to the TV") +
       (cfg.theme === "wallpapers" ? ". Photos follow the time of day and the weather: put them in morning, day, evening, night, rain or snow folders." : "");
   }
+  // ---------- NAS folder: type the address, then walk its folders with the remote ----------
+  // Saved as the "nas" pref, which the app uses over config.json's wallpapers.nas.
+  const nice = (u) => { try { return decodeURI(u); } catch (e) { return u; } };
+  const nasNow = () => api.getPref("nas") || (cfg.wallpapers && cfg.wallpapers.nas) || "";
+  function paintNas() {
+    const cur = nasNow();
+    $("#nasStatus").textContent = cur ? "Using " + nice(cur) : "Not set. Type your NAS folder's web address (it must share the folder over HTTP with a file list; SMB/Windows shares won't work), then Browse to pick a folder.";
+    $("#nasOff").classList.toggle("hidden", !api.getPref("nas"));
+    if (!$("#nasAddr").value) $("#nasAddr").value = cur;
+  }
+  async function nasOpen(url) {
+    const here = $("#nasHere"), box = $("#nasDirs");
+    $("#nasBrowse").classList.remove("hidden");
+    here.textContent = "Opening " + url + "…";
+    box.innerHTML = "";
+    let f;
+    try { f = await api.nasBrowse(url); } catch (e) { here.textContent = "Can't open " + url + ": " + e.message; focusEl($("#nasAddr")); return; }
+    $("#nasAddr").value = f.url;
+    here.textContent = nice(f.url) + " · " + f.dirs.length + " folders, " + f.images + " photos here";
+    const add = (label, on, fn) => { const b = el("button", "pill focusable" + (on ? " on" : ""), esc(label)); b.addEventListener("click", fn); box.appendChild(b); return b; };
+    const use = add("✓ Use this folder" + (f.images ? " (" + f.images + " photos)" : ""), true, () => {
+      api.setPref("nas", f.url); window.resetNas(); paintNas(); paintTheme(); toast("NAS folder saved");
+      focusEl($("#themePills .pill.on"));
+    });
+    const up = f.url.replace(/[^/]+\/$/, "");
+    if (/^https?:\/\/[^/]+\/./.test(f.url)) add("↑ Up a folder", false, () => nasOpen(up));
+    f.dirs.forEach((d) => add("📁 " + decodeURIComponent(d.replace(/\/$/, "")), false, () => nasOpen(f.url + d)));
+    focusEl(use);
+  }
+  $("#nasGo").addEventListener("click", () => { const v = $("#nasAddr").value.trim(); if (v) nasOpen(/^https?:\/\//.test(v) ? v : "http://" + v); else focusEl($("#nasAddr")); });
+  $("#nasAddr").addEventListener("click", (e) => { e.currentTarget.focus(); api.keyboard(); });
+  $("#nasAddr").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#nasGo").click(); } });
+  $("#nasOff").addEventListener("click", () => {
+    api.setPref("nas", ""); window.resetNas(); $("#nasAddr").value = ""; $("#nasBrowse").classList.add("hidden"); paintNas(); paintTheme(); toast("NAS folder removed");
+    focusEl($("#nasGo"));
+  });
+
   function paintFx() {
     choice("#fxPills", [["on", "On"], ["off", "Off"]], api.getPref("wxfx") === "off" ? "off" : "on", (id) => {
       api.setPref("wxfx", id); paintFx(); toast("Weather effects " + id);
@@ -182,6 +231,7 @@
 
   document.addEventListener("DOMContentLoaded", async () => {
     paintTheme();
+    paintNas();
     paintScenes();
     paintFx();
     loadCams();

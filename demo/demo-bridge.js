@@ -107,6 +107,17 @@
           night: ["scenes/scene-night.jpg"], rain: ["scenes/scene-fog.jpg"], snow: ["scenes/scene-fog.jpg"] };
       });
     },
+    nasBrowse: function (url, cbId) {
+      reply(cbId, function () {
+        var base = /\/$/.test(url) ? url : url + "/", path = base.replace(/^https?:\/\/[^/]+\//, "");
+        // whatever address is typed acts as the NAS's top folder
+        var last = decodeURIComponent(path.split("/").slice(-2)[0] || ""), depth = path.split("/").length - 1;
+        var tree = { "Glass Home": ["morning/", "day/", "evening/", "night/", "rain/", "snow/"], "Family": ["2025/", "2026/"] };
+        var dirs = depth <= 1 ? ["Family/", "Glass%20Home/", "Holidays/"] : tree[last] || [];
+        return { url: base, dirs: dirs, images: dirs.length ? 4 : 23 };
+      });
+    },
+    showKeyboard: function () {},
     getPref: function (k) { try { return localStorage.getItem("pref." + k) || ""; } catch (e) { return ""; } },
     setPref: function (k, v) { try { localStorage.setItem("pref." + k, v == null ? "" : v); } catch (e) {} },
     listInputs: function () {

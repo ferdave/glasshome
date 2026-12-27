@@ -385,3 +385,7 @@ button.hw-tile { text-align: left; width: 100%; color: #fff; }
 .wxfx.fog::after { top: 15%; opacity: 0.75; animation-duration: 110s; animation-direction: alternate-reverse; }
 @keyframes fog-drift { from { transform: translateX(-10%); } to { transform: translateX(10%); } }
 @media (prefers-reduced-motion: reduce) { .wxfx.fog::before, .wxfx.fog::after { animation: none; } }
+
+/* NAS address box in settings: a pill you can type in (the TV keyboard opens on OK) */
+.pill.nasaddr { width: 640px; color: inherit; border: 0; font-family: inherit; outline: none; }
+.pill.nasaddr::placeholder { color: inherit; opacity: 0.5; }

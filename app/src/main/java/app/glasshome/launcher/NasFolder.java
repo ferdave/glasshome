@@ -38,13 +38,35 @@ final class NasFolder {
         return out;
     }
 
-    /** {"any": [...], "night": [...], ...} for the NAS folder in config, or {} if none is set. */
-    static JSONObject list(JSONObject config) throws Exception {
+    /** The folder picked in Glass Home settings, else config.json's wallpapers.nas; "" if neither is a valid http(s) URL. */
+    static String folder(String picked, JSONObject config) {
         JSONObject w = config.optJSONObject("wallpapers");
-        String base = w == null ? "" : w.optString("nas");
+        String base = picked != null && !picked.isEmpty() ? picked : w == null ? "" : w.optString("nas");
+        return clean(base);
+    }
+
+    /** base with a trailing "/", or "" if it isn't a plain http(s) URL (trust boundary: typed on the TV). */
+    static String clean(String base) {
+        base = base == null ? "" : base.trim();
+        if (!base.matches("^https?://[^?#\\s]+$")) return "";
+        return base.endsWith("/") ? base : base + "/";
+    }
+
+    /** One folder for the settings browser: {"url": ..., "dirs": ["2024/", ...], "images": 12}. */
+    static JSONObject browse(String html, String base) throws Exception {
+        JSONArray dirs = new JSONArray();
+        int images = 0;
+        for (String link : links(html, base)) {
+            if (link.endsWith("/")) dirs.put(link.substring(base.length()));
+            else images++;
+        }
+        return new JSONObject().put("url", base).put("dirs", dirs).put("images", images);
+    }
+
+    /** {"any": [...], "night": [...], ...} for a NAS folder from folder(), or {} if base is "". */
+    static JSONObject list(String base) throws Exception {
         JSONObject sets = new JSONObject();
-        if (!base.matches("^https?://[^?#\\s]+$")) return sets;
-        if (!base.endsWith("/")) base += "/";
+        if (base.isEmpty()) return sets;
         for (String link : links(MainActivity.httpGet(base, "NAS"), base)) {
             if (!link.endsWith("/")) { add(sets, "any", link); continue; }
             String set = link.substring(base.length(), link.length() - 1).toLowerCase(Locale.ROOT);

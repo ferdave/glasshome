@@ -58,6 +58,9 @@
     packageStates: (list) => { try { return G ? JSON.parse(G.packageStates(JSON.stringify(list))) : {}; } catch (e) { return {}; } },
     // wallpaper sets from the NAS folder in config.json (none in a browser preview)
     nas: () => (G && G.nasWallpapers ? call("nasWallpapers").then(parse) : Promise.resolve({})),
+    // one NAS folder for the settings browser: {url, dirs: ["2024/", ...], images: n}
+    keyboard: () => G && G.showKeyboard && G.showKeyboard(),
+    nasBrowse: (url) => (G && G.nasBrowse ? call("nasBrowse", url).then(parse) : Promise.reject(new Error("Update the Glass Home app to browse the NAS"))),
     // go2rtc camera list {"name": {...}}; native on the TV (no CORS there), plain fetch in a browser preview
     streams: () => {
       if (G && G.go2rtcStreams) return call("go2rtcStreams").then(parse);
@@ -280,6 +283,7 @@
 
   // ---------- wallpapers: rotate, crossfade, match time of day + weather ----------
   let nasSets = null; // read once per page
+  window.resetNas = () => { nasSets = null; };
   async function wallSets() {
     if (!nasSets) nasSets = api.nas().catch((e) => { console.log("NAS wallpapers: " + e.message); return {}; });
     const local = api.wallpapers();

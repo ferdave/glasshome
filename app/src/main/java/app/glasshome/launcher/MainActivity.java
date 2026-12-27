@@ -469,7 +469,31 @@ public class MainActivity extends Activity {
         public void nasWallpapers(String cbId) {
             io.execute(() -> {
                 try {
-                    callback(cbId, true, NasFolder.list(config).toString());
+                    callback(cbId, true, NasFolder.list(NasFolder.folder(getPref("nas"), config)).toString());
+                } catch (Exception e) {
+                    callback(cbId, false, String.valueOf(e.getMessage()));
+                }
+            });
+        }
+
+        /** Opens the TV keyboard for the focused text box (OK never reaches the WebView itself, see dispatchKeyEvent). */
+        @JavascriptInterface
+        public void showKeyboard() {
+            runOnUiThread(() -> {
+                web.requestFocus();
+                android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (im != null) im.showSoftInput(web, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+            });
+        }
+
+        /** Lists one NAS folder (subfolders + photo count) for the folder browser in settings. */
+        @JavascriptInterface
+        public void nasBrowse(String url, String cbId) {
+            io.execute(() -> {
+                try {
+                    String base = NasFolder.clean(url);
+                    if (base.isEmpty()) throw new IllegalArgumentException("Use an address like http://192.168.1.50/photos/");
+                    callback(cbId, true, NasFolder.browse(httpGet(base, "NAS"), base).toString());
                 } catch (Exception e) {
                     callback(cbId, false, String.valueOf(e.getMessage()));
                 }

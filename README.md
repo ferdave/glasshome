@@ -25,7 +25,7 @@ deploy command `npx wrangler deploy`).
 - **Weather effects** — when it's raining, snowing or foggy outside, drops on the glass, snow or haze show in
   front of the home screen, screensaver and weather page (Settings can turn them off).
 - **Photos instead of scenes** (Settings → Background) — from the TV's own folders or a NAS folder shared over
-  HTTP with a file listing (`"wallpapers": { "nas": "http://nas.local/wallpapers/" }` in config.json). Photos in
+  HTTP with a file listing (`"wallpapers": { "nas": "http://nas.local/wallpapers/" }` (or type the address in Glass Home settings and browse to the folder) in config.json). Photos in
   that folder show any time; subfolders named `morning`, `day`, `evening`, `night`, `rain`, `snow` follow the time
   and the weather. SMB/NFS shares can't be read directly: serve the folder over HTTP (Synology Web Station, nginx…).
 - **Quick buttons**: HDMI/AV inputs, the TV's picture settings, a screensaver (the scene + clock full screen),
