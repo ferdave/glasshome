@@ -153,12 +153,14 @@
     var t = e.target;
     if (e.key === "Backspace" && t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA")) return;
     e.preventDefault();
-    if (window.onTvBack) {
-      // core.js sends any page that isn't index.html home; hosts that drop ".html" would just reload it
-      if (isHome()) { for (var i = (window.backHandlers || []).length - 1; i >= 0; i--) if (window.backHandlers[i]()) return; return; }
-      window.onTvBack();
-    }
+    back();
   });
+  function back() {
+    if (!window.onTvBack) return;
+    // core.js sends any page that isn't index.html home; hosts that drop ".html" would just reload it
+    if (isHome()) { for (var i = (window.backHandlers || []).length - 1; i >= 0; i--) if (window.backHandlers[i]()) return; return; }
+    window.onTvBack();
+  }
 
   // ---------- mockup: force the weather (rain/snow/fog/clear) ----------
   var WX = { clear: 0, rain: 63, snow: 73, fog: 45 };
@@ -236,6 +238,7 @@
       "#mockup .g{display:flex;gap:4px;align-items:center}#mockup .l{opacity:.7;margin-right:2px}" +
       "#mockup button{all:unset;cursor:pointer;padding:4px 9px;border-radius:999px;background:rgba(255,255,255,.12)}" +
       "#mockup button.on{background:#fff;color:#111;font-weight:600}#mockup button:focus-visible{outline:2px solid #fff;outline-offset:2px}" +
+      "#mockup.min>.g{display:none}#mockup .fold{font-weight:600}" +
       "@media (max-width:900px){#mockup{max-width:calc(100% - 20px);top:auto;bottom:40px}}";
     document.head.appendChild(css);
     var box = document.createElement("div");
@@ -255,6 +258,32 @@
       });
       box.appendChild(row);
     });
+    // On-screen remote, for phones and tablets with no arrow keys
+    var row = document.createElement("div");
+    row.className = "g";
+    row.innerHTML = "<span class=\"l\">Remote</span>";
+    [["\u2190", "Left", function () { window.__tvKey("l"); }], ["\u2191", "Up", function () { window.__tvKey("u"); }],
+     ["\u2193", "Down", function () { window.__tvKey("d"); }], ["\u2192", "Right", function () { window.__tvKey("r"); }],
+     ["OK", "OK", function () { window.__tvKey("ok"); }], ["Back", "Back", back],
+     ["Notify", "Show a sample notification", function () { if (window.notify) window.notify(NOTES[noteIdx++ % NOTES.length]); }]
+    ].forEach(function (k) {
+      var b = document.createElement("button");
+      b.type = "button";
+      b.textContent = k[0];
+      b.setAttribute("aria-label", k[1]);
+      b.addEventListener("pointerdown", function (e) { e.preventDefault(); }); // keep the selection on the page, not on this button
+      b.addEventListener("click", function (e) { e.stopPropagation(); k[2](); });
+      row.appendChild(b);
+    });
+    box.appendChild(row);
+    // fold the panel away to see the whole screen (small screens)
+    var fold = document.createElement("button");
+    fold.type = "button";
+    fold.className = "fold";
+    function setFold(min) { box.classList.toggle("min", min); fold.textContent = min ? "Mockup controls" : "Hide controls"; try { localStorage.setItem("demo.min", min ? "1" : ""); } catch (e) {} }
+    fold.addEventListener("click", function (e) { e.stopPropagation(); setFold(!box.classList.contains("min")); });
+    box.appendChild(fold);
+    setFold(get("demo.min", "") === "1");
     // clicks on the panel shouldn't count as remote presses (the screensaver leaves on any key)
     box.addEventListener("keydown", function (e) { e.stopPropagation(); }, true);
     document.body.appendChild(box);

@@ -475,7 +475,7 @@
 
   // ---------- weather effects: rain, snow or fog over the background ----------
   // On pages with <body data-wxfx> (home, screensaver, weather). Follows the live weather, checked
-  // every 10 min; Glass Home settings can turn it off. Drawn under the clock, widget and dock.
+  // every 10 min; Glass Home settings can turn it off. Drawn in front of the page, under notifications.
   function wxKind(code) {
     if (code === 45 || code === 48) return "fog";
     const k = WMO(code)[1];
