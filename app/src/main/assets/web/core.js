@@ -59,7 +59,8 @@
     // wallpaper sets from the NAS folder in config.json (none in a browser preview)
     nas: () => (G && G.nasWallpapers ? call("nasWallpapers").then(parse) : Promise.resolve({})),
     // one NAS folder for the settings browser: {url, dirs: ["2024/", ...], images: n}
-    keyboard: () => G && G.showKeyboard && G.showKeyboard(),
+    // one line of text from the TV keyboard (native dialog); null if cancelled
+    askText: (title, cur) => (G && G.askText ? call("askText", title, cur || "").catch(() => null) : Promise.resolve(window.prompt(title, cur || ""))),
     nasBrowse: (url) => (G && G.nasBrowse ? call("nasBrowse", url).then(parse) : Promise.reject(new Error("Update the Glass Home app to browse the NAS"))),
     // go2rtc camera list {"name": {...}}; native on the TV (no CORS there), plain fetch in a browser preview
     streams: () => {

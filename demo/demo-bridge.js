@@ -117,7 +117,11 @@
         return { url: base, dirs: dirs, images: dirs.length ? 4 : 23 };
       });
     },
-    showKeyboard: function () {},
+    askText: function (title, cur, cbId) {
+      var v = null;
+      try { v = window.prompt(title, cur); } catch (e) {} // prompt can be blocked inside some frames
+      window.__glassCb && window.__glassCb(cbId, v != null, v == null ? "cancel" : v);
+    },
     getPref: function (k) { try { return localStorage.getItem("pref." + k) || ""; } catch (e) { return ""; } },
     setPref: function (k, v) { try { localStorage.setItem("pref." + k, v == null ? "" : v); } catch (e) {} },
     listInputs: function () {

@@ -476,13 +476,28 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** Opens the TV keyboard for the focused text box (OK never reaches the WebView itself, see dispatchKeyEvent). */
+        /**
+         * Asks for a line of text in a native dialog, so the TV keyboard opens (a web text box never
+         * gets it: remote OK is routed to the page, see dispatchKeyEvent). Cancel rejects with "cancel".
+         */
         @JavascriptInterface
-        public void showKeyboard() {
+        public void askText(String title, String current, String cbId) {
             runOnUiThread(() -> {
-                web.requestFocus();
-                android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
-                if (im != null) im.showSoftInput(web, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+                android.widget.EditText box = new android.widget.EditText(MainActivity.this);
+                box.setSingleLine(true);
+                box.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+                box.setText(current == null ? "" : current);
+                box.setSelection(box.getText().length());
+                android.app.AlertDialog d = new android.app.AlertDialog.Builder(MainActivity.this)
+                        .setTitle(title)
+                        .setView(box)
+                        .setPositiveButton("OK", (x, w) -> callback(cbId, true, box.getText().toString()))
+                        .setNegativeButton("Cancel", (x, w) -> callback(cbId, false, "cancel"))
+                        .setOnCancelListener((x) -> callback(cbId, false, "cancel"))
+                        .create();
+                d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+                d.show();
+                box.requestFocus();
             });
         }
 

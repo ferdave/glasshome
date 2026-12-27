@@ -187,8 +187,15 @@
     f.dirs.forEach((d) => add("📁 " + decodeURIComponent(d.replace(/\/$/, "")), false, () => nasOpen(f.url + d)));
     focusEl(use);
   }
-  $("#nasGo").addEventListener("click", () => { const v = $("#nasAddr").value.trim(); if (v) nasOpen(/^https?:\/\//.test(v) ? v : "http://" + v); else focusEl($("#nasAddr")); });
-  $("#nasAddr").addEventListener("click", (e) => { e.currentTarget.focus(); api.keyboard(); });
+  // OK on the address box (or Browse with no address) opens the TV keyboard, then browses what was typed
+  async function nasAsk() {
+    const v = await api.askText("NAS folder address", $("#nasAddr").value || "http://");
+    if (v == null) return focusEl($("#nasAddr"));
+    $("#nasAddr").value = v.trim();
+    $("#nasGo").click();
+  }
+  $("#nasGo").addEventListener("click", () => { const v = $("#nasAddr").value.trim(); if (v && v !== "http://") nasOpen(/^https?:\/\//.test(v) ? v : "http://" + v); else nasAsk(); });
+  $("#nasAddr").addEventListener("click", nasAsk);
   $("#nasAddr").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#nasGo").click(); } });
   $("#nasOff").addEventListener("click", () => {
     api.setPref("nas", ""); window.resetNas(); $("#nasAddr").value = ""; $("#nasBrowse").classList.add("hidden"); paintNas(); paintTheme(); toast("NAS folder removed");
