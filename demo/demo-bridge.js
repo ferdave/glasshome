@@ -178,7 +178,7 @@
   }
 
   // ---------- mockup: force the weather (rain/snow/fog/clear) ----------
-  var WX = { clear: 0, rain: 63, snow: 73, fog: 45 };
+  var WX = { clear: 0, rain: 63, snow: 73, fog: 45, cloud: 3 };
   var wxPick = "live";
   try { wxPick = localStorage.getItem("demo.wx") || "live"; } catch (e) {}
   if (WX[wxPick] != null) {
@@ -240,7 +240,7 @@
         function (v) { location.href = v + ".html"; }],
       ["Time", get("pref.scene", "auto"), [["auto", "Auto"], ["dawn", "Dawn"], ["water", "Day"], ["golden", "Golden hour"], ["night", "Night"], ["fog", "Grey day"]],
         function (v) { put("pref.scene", v); }],
-      ["Weather", wxPick, [["live", "Live"], ["clear", "Clear"], ["rain", "Rain"], ["snow", "Snow"], ["fog", "Fog"]],
+      ["Weather", wxPick, [["live", "Live"], ["clear", "Clear"], ["rain", "Rain"], ["snow", "Snow"], ["fog", "Fog"], ["cloud", "Cloudy"]],
         function (v) { put("demo.wx", v); }],
       ["Background", get("pref.theme", "scenes"), [["scenes", "Scenes"], ["wallpapers", "NAS photos"]],
         function (v) { put("pref.theme", v); }]

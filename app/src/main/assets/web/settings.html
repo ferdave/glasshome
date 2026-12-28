@@ -48,8 +48,11 @@
         <p class="sub">Auto picks the scene from the sun and the weather at your location: night, dawn, golden hour, a clear day (waterline) or a grey/wet day (fog).</p>
         <div class="pills" id="scenePills"></div>
         <h3>Weather effects</h3>
-        <p class="sub">Rain, snow or fog on the home screen, screensaver and weather page when it's happening outside.</p>
+        <p class="sub">Rain, snow, fog or clouds on the home screen, screensaver and weather page.</p>
         <div class="pills" id="fxPills"></div>
+        <h3>Show weather</h3>
+        <p class="sub">Auto shows what it's doing outside. Pick one to keep that effect on, whatever the weather.</p>
+        <div class="pills" id="wxPills"></div>
       </section>
 
       <!-- Cameras -->
@@ -209,6 +212,8 @@
     choice("#fxPills", [["on", "On"], ["off", "Off"]], api.getPref("wxfx") === "off" ? "off" : "on", (id) => {
       api.setPref("wxfx", id); paintFx(); toast("Weather effects " + id);
     });
+    choice("#wxPills", [["auto", "Auto"], ["clear", "Clear"], ["rain", "Rain"], ["snow", "Snow"], ["fog", "Fog"], ["cloud", "Cloudy"]],
+      api.getPref("wxshow") || "auto", (id, name) => { api.setPref("wxshow", id); paintFx(); toast("Show weather: " + name); });
   }
 
   // ---------- privacy ----------

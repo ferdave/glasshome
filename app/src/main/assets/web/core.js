@@ -483,6 +483,7 @@
   // every 10 min; Glass Home settings can turn it off. Drawn in front of the page, under notifications.
   function wxKind(code) {
     if (code === 45 || code === 48) return "fog";
+    if (code === 3) return "cloud"; // overcast (not "partly cloudy", or it would be on most days)
     const k = WMO(code)[1];
     return k === "rain" || k === "snow" ? k : null;
   }
@@ -580,6 +581,9 @@
       }
       if (!still) raf = requestAnimationFrame(frame);
     }
+    // Settings > Show weather: "auto" follows the weather outside, anything else keeps that effect on
+    const shown = api.getPref("wxshow") || "auto";
+    if (shown !== "auto") return set(shown === "clear" ? null : shown);
     const update = () => weather().then((w) => { const k = wxKind(w.f.current.weather_code); if (k !== kind) set(k); }, () => {});
     update();
     setInterval(update, 10 * 60 * 1000);
