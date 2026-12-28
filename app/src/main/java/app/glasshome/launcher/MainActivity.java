@@ -485,7 +485,9 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 android.widget.EditText box = new android.widget.EditText(MainActivity.this);
                 box.setSingleLine(true);
-                box.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+                // number pad first (digits and dots); "ABC" switches to the full keyboard
+                int text = android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI;
+                box.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
                 box.setText(current == null ? "" : current);
                 box.setSelection(box.getText().length());
                 android.app.AlertDialog d = new android.app.AlertDialog.Builder(MainActivity.this)
@@ -493,10 +495,21 @@ public class MainActivity extends Activity {
                         .setView(box)
                         .setPositiveButton("OK", (x, w) -> callback(cbId, true, box.getText().toString()))
                         .setNegativeButton("Cancel", (x, w) -> callback(cbId, false, "cancel"))
+                        .setNeutralButton("ABC", null)
                         .setOnCancelListener((x) -> callback(cbId, false, "cancel"))
                         .create();
                 d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
                 d.show();
+                // replaces the neutral button's default (closing the dialog) with a keyboard switch
+                d.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener((v) -> {
+                    boolean num = box.getInputType() == android.text.InputType.TYPE_CLASS_PHONE;
+                    box.setInputType(num ? text : android.text.InputType.TYPE_CLASS_PHONE);
+                    ((android.widget.Button) v).setText(num ? "123" : "ABC");
+                    box.setSelection(box.getText().length());
+                    box.requestFocus();
+                    android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                    if (im != null) im.restartInput(box);
+                });
                 box.requestFocus();
             });
         }

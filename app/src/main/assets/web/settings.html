@@ -187,11 +187,14 @@
     f.dirs.forEach((d) => add("📁 " + decodeURIComponent(d.replace(/\/$/, "")), false, () => nasOpen(f.url + d)));
     focusEl(use);
   }
+  // The TV number pad has no ":" key, so "192.168.1.225.8099" (or a space/comma/* before the port) means port 8099
+  const nasFix = (v) => v.trim().replace(/^((?:\d{1,3}\.){3}\d{1,3})[.\s,*#](\d{1,5})(\/.*)?$/, "$1:$2$3");
+  console.assert(nasFix("192.168.1.225.8099") === "192.168.1.225:8099" && nasFix("192.168.1.225:8099/x/") === "192.168.1.225:8099/x/" && nasFix("192.168.1.225") === "192.168.1.225", "nasFix");
   // OK on the address box (or Browse with no address) opens the TV keyboard, then browses what was typed
   async function nasAsk() {
-    const v = await api.askText("NAS folder address", $("#nasAddr").value || "http://");
+    const v = await api.askText("NAS address, e.g. 192.168.1.225.8099 (a dot before the port is fine)", $("#nasAddr").value.replace(/^https?:\/\//, "").replace(/\/$/, "") || "192.168.1.");
     if (v == null) return focusEl($("#nasAddr"));
-    $("#nasAddr").value = v.trim();
+    $("#nasAddr").value = nasFix(v);
     $("#nasGo").click();
   }
   $("#nasGo").addEventListener("click", () => { const v = $("#nasAddr").value.trim(); if (v && v !== "http://") nasOpen(/^https?:\/\//.test(v) ? v : "http://" + v); else nasAsk(); });
