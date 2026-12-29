@@ -175,7 +175,9 @@ button.hw-tile { text-align: left; width: 100%; color: #fff; }
 
 /* dock: 10% smaller than the original 232px-tall bar (kept at the same bottom edge) */
 .dock { position: absolute; left: 100px; right: 100px; bottom: 172px; height: 209px; border-radius: 40px; overflow: hidden; }
-.dockrow { display: flex; padding: 14px; height: 100%; box-sizing: border-box; overflow-x: hidden; scroll-behavior: smooth; }
+/* side padding + scroll-padding keep the focus ring off the dock edge at the first/last tile */
+.dockrow { display: flex; padding: 14px 0 14px 24px; scroll-padding-inline: 24px; height: 100%; box-sizing: border-box; overflow-x: hidden; scroll-behavior: smooth; }
+.dockrow::after { content: ""; flex: 0 0 24px; }
 .dockitem { flex: 0 0 259px; height: 180px; box-sizing: border-box; border-radius: 27px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; }
 .dockitem:focus { background: var(--sel-strong); box-shadow: var(--ring); }
 .dockitem .logo { height: 86px; display: flex; align-items: center; justify-content: center; }
