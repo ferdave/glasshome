@@ -11,6 +11,16 @@
     "lights": [4, 5, 6, 7, 8, 9],
     "garageTemp": 10, "tempLabel": "Garage"
   },
+  "notifications": {
+    "port": 8095,
+    "allowFrom": [],
+    "rules": [
+      { "device": 11, "attribute": "pushed", "title": "Someone's at the front door", "body": "Doorbell", "icon": "bell", "urgent": true, "cam": "doorbell" },
+      { "device": 2, "attribute": "contact", "value": "open", "title": "{name} opened", "icon": "door" },
+      { "device": 1, "attribute": "lock", "value": "unlocked", "title": "{name} unlocked", "icon": "lock" },
+      { "attribute": "battery", "below": 20, "title": "{name} battery low", "body": "{value}% left", "icon": "battery", "cooldown": 86400 }
+    ]
+  },
   "go2rtc": "http://192.168.1.50:1984",
   "cameras": [
     { "name": "Driveway", "src": "driveway" },

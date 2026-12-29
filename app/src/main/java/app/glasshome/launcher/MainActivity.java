@@ -10,6 +10,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.util.Base64;
@@ -104,7 +105,10 @@ public class MainActivity extends Activity {
     /** Optional extra "page" = dashboard | weather opens that page directly (used for testing). */
     private static String startUrl(Intent intent) {
         String page = intent == null ? null : intent.getStringExtra("page");
-        if ("dashboard".equals(page)) return "file:///android_asset/web/dashboard.html";
+        if ("dashboard".equals(page)) {
+            String cam = intent.getStringExtra("cam"); // from a notification's "View camera"
+            return "file:///android_asset/web/dashboard.html" + (cam == null ? "" : "#cam=" + Uri.encode(cam));
+        }
         if ("weather".equals(page)) return "file:///android_asset/web/weather.html";
         if ("settings".equals(page)) return "file:///android_asset/web/settings.html";
         if ("ambient".equals(page)) return "file:///android_asset/web/ambient.html";
@@ -126,11 +130,23 @@ public class MainActivity extends Activity {
         if (web != null) web.post(() -> web.requestFocusFromTouch());
         appsCache = null; // apps may have been installed/removed meanwhile
         if (web != null) web.evaluateJavascript("window.onTvResume && window.onTvResume()", null);
+        shown = web;
+        OverlayService.start(this);
+    }
+
+    /** The page on screen while Glass Home is in front: OverlayService's fallback when it may not draw over apps. */
+    static volatile WebView shown;
+
+    @Override
+    protected void onPause() {
+        shown = null;
+        super.onPause();
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (web != null && intent.getStringExtra("page") != null) { web.loadUrl(startUrl(intent)); return; }
         // Home pressed while already in the launcher: go back to the home page.
         if (web != null && Intent.ACTION_MAIN.equals(intent.getAction())) {
             String url = web.getUrl();
@@ -177,25 +193,44 @@ public class MainActivity extends Activity {
 
     // ---------- config ----------
 
-    private File configFile() {
-        File dir = getExternalFilesDir(null);
-        return new File(dir, "config.json");
+    static File configFile(android.content.Context ctx) {
+        return new File(ctx.getExternalFilesDir(null), "config.json");
     }
 
-    private void loadConfig() {
-        File f = configFile();
+    /** config.json on the TV, or {} if missing or broken. Also used by OverlayService. */
+    static JSONObject readConfig(android.content.Context ctx) {
+        File f = configFile(ctx);
         try {
             if (f.exists()) {
                 try (InputStream in = new FileInputStream(f)) {
-                    config = new JSONObject(readAll(in));
+                    return new JSONObject(readAll(in));
                 }
             }
+        } catch (Exception ignored) {
+        }
+        return new JSONObject();
+    }
+
+    /** What the pages get from getConfig(): the config without the Hubitat token. */
+    static String pageConfig(android.content.Context ctx, JSONObject config) {
+        try {
+            JSONObject copy = new JSONObject(config.toString());
+            JSONObject h = copy.optJSONObject("hubitat");
+            boolean hasToken = h != null && !h.optString("token").isEmpty();
+            if (h != null) h.remove("token");
+            copy.put("_hubitatReady", hasToken);
+            copy.put("_configPath", configFile(ctx).getAbsolutePath());
+            return copy.toString();
         } catch (Exception e) {
-            config = new JSONObject();
+            return "{}";
         }
     }
 
-    private static String readAll(InputStream in) throws Exception {
+    private void loadConfig() {
+        config = readConfig(this);
+    }
+
+    static String readAll(InputStream in) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
         int n;
@@ -324,6 +359,10 @@ public class MainActivity extends Activity {
         if (!SAFE_PATH.matcher(path).matches() || path.contains("..")) throw new IllegalArgumentException("bad path");
         String url = "http://" + h.getString("host") + "/apps/api/" + h.getString("appId") + "/" + path
                 + "?access_token=" + URLEncoder.encode(h.getString("token"), "UTF-8");
+        return httpGet(url, "Hubitat");
+    }
+
+    static String httpGet(String url, String what) throws Exception {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
         c.setConnectTimeout(5000);
         c.setReadTimeout(8000);
@@ -331,11 +370,18 @@ public class MainActivity extends Activity {
             int code = c.getResponseCode();
             InputStream in = code < 400 ? c.getInputStream() : c.getErrorStream();
             String body = in == null ? "" : readAll(in);
-            if (code >= 400) throw new IllegalStateException("Hubitat HTTP " + code);
+            if (code >= 400) throw new IllegalStateException(what + " HTTP " + code);
             return body;
         } finally {
             c.disconnect();
         }
+    }
+
+    /** go2rtc's camera list. Fetched here because the pages (file://) can't read it: go2rtc sends no CORS header by default. */
+    private String go2rtcStreams() throws Exception {
+        String base = config.optString("go2rtc").replaceAll("/+$", "");
+        if (!base.matches("^https?://[^?#\\s]+$")) throw new IllegalStateException("go2rtc is not configured");
+        return httpGet(base + "/api/streams", "go2rtc");
     }
 
     private void callback(String id, boolean ok, String body) {
@@ -349,17 +395,7 @@ public class MainActivity extends Activity {
         /** Config without secrets. */
         @JavascriptInterface
         public String getConfig() {
-            try {
-                JSONObject copy = new JSONObject(config.toString());
-                JSONObject h = copy.optJSONObject("hubitat");
-                boolean hasToken = h != null && !h.optString("token").isEmpty();
-                if (h != null) h.remove("token");
-                copy.put("_hubitatReady", hasToken);
-                copy.put("_configPath", configFile().getAbsolutePath());
-                return copy.toString();
-            } catch (Exception e) {
-                return "{}";
-            }
+            return pageConfig(MainActivity.this, config);
         }
 
         @JavascriptInterface
@@ -410,6 +446,82 @@ public class MainActivity extends Activity {
             io.execute(() -> {
                 try {
                     callback(cbId, true, hubitat(path));
+                } catch (Exception e) {
+                    callback(cbId, false, String.valueOf(e.getMessage()));
+                }
+            });
+        }
+
+        /** {"<stream name>": {...}, ...} from go2rtc, for the camera picker in settings. Result arrives via __glassCb. */
+        @JavascriptInterface
+        public void go2rtcStreams(String cbId) {
+            io.execute(() -> {
+                try {
+                    callback(cbId, true, MainActivity.this.go2rtcStreams());
+                } catch (Exception e) {
+                    callback(cbId, false, String.valueOf(e.getMessage()));
+                }
+            });
+        }
+
+        /** Wallpaper sets from the NAS folder in config.json (see NasFolder). Result arrives via __glassCb. */
+        @JavascriptInterface
+        public void nasWallpapers(String cbId) {
+            io.execute(() -> {
+                try {
+                    callback(cbId, true, NasFolder.list(NasFolder.folder(getPref("nas"), config)).toString());
+                } catch (Exception e) {
+                    callback(cbId, false, String.valueOf(e.getMessage()));
+                }
+            });
+        }
+
+        /**
+         * Asks for a line of text in a native dialog, so the TV keyboard opens (a web text box never
+         * gets it: remote OK is routed to the page, see dispatchKeyEvent). Cancel rejects with "cancel".
+         */
+        @JavascriptInterface
+        public void askText(String title, String current, String cbId) {
+            runOnUiThread(() -> {
+                android.widget.EditText box = new android.widget.EditText(MainActivity.this);
+                box.setSingleLine(true);
+                // number pad first (digits and dots); "ABC" switches to the full keyboard
+                int text = android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI;
+                box.setInputType(android.text.InputType.TYPE_CLASS_PHONE);
+                box.setText(current == null ? "" : current);
+                box.setSelection(box.getText().length());
+                android.app.AlertDialog d = new android.app.AlertDialog.Builder(MainActivity.this)
+                        .setTitle(title)
+                        .setView(box)
+                        .setPositiveButton("OK", (x, w) -> callback(cbId, true, box.getText().toString()))
+                        .setNegativeButton("Cancel", (x, w) -> callback(cbId, false, "cancel"))
+                        .setNeutralButton("ABC", null)
+                        .setOnCancelListener((x) -> callback(cbId, false, "cancel"))
+                        .create();
+                d.getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+                d.show();
+                // replaces the neutral button's default (closing the dialog) with a keyboard switch
+                d.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener((v) -> {
+                    boolean num = box.getInputType() == android.text.InputType.TYPE_CLASS_PHONE;
+                    box.setInputType(num ? text : android.text.InputType.TYPE_CLASS_PHONE);
+                    ((android.widget.Button) v).setText(num ? "123" : "ABC");
+                    box.setSelection(box.getText().length());
+                    box.requestFocus();
+                    android.view.inputmethod.InputMethodManager im = (android.view.inputmethod.InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                    if (im != null) im.restartInput(box);
+                });
+                box.requestFocus();
+            });
+        }
+
+        /** Lists one NAS folder (subfolders + photo count) for the folder browser in settings. */
+        @JavascriptInterface
+        public void nasBrowse(String url, String cbId) {
+            io.execute(() -> {
+                try {
+                    String base = NasFolder.clean(url);
+                    if (base.isEmpty()) throw new IllegalArgumentException("Use an address like http://192.168.1.50/photos/");
+                    callback(cbId, true, NasFolder.browse(httpGet(base, "NAS"), base).toString());
                 } catch (Exception e) {
                     callback(cbId, false, String.valueOf(e.getMessage()));
                 }

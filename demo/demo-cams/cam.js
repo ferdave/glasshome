@@ -12,7 +12,9 @@ window.DemoCams = (function () {
     dock: { n: 2, label: "DOCK", img: "scene-water.jpg", crop: [260, 290, 1400, 788], water: 0.36 },
     ridge: { n: 3, label: "RIDGE", img: "scene-golden.jpg", crop: [420, 250, 1200, 675] },
     valley: { n: 4, label: "VALLEY", img: "scene-dawn.jpg", crop: [700, 420, 1150, 647] },
-    trail: { n: 5, label: "TRAIL IR", img: "scene-fog.jpg", crop: [310, 260, 1300, 731], ir: true }
+    trail: { n: 5, label: "TRAIL IR", img: "scene-fog.jpg", crop: [310, 260, 1300, 731], ir: true },
+    side_gate: { n: 6, label: "SIDE GATE", img: "scene-golden.jpg", crop: [0, 400, 1100, 619] },
+    garage: { n: 7, label: "GARAGE", img: "scene-dawn.jpg", crop: [100, 300, 1200, 675] }
   };
   var imgs = {};
   function load(file) {

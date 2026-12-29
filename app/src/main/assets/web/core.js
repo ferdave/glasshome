@@ -55,9 +55,35 @@
     inputs: () => { try { return G ? JSON.parse(G.listInputs()) : [{ id: "hdmi1", label: "HDMI 1", connected: true }, { id: "hdmi2", label: "HDMI 2", connected: false }]; } catch (e) { return []; } },
     openInput: (id) => G && G.openInput(id),
     picture: () => G && G.openPicture(),
-    packageStates: (list) => { try { return G ? JSON.parse(G.packageStates(JSON.stringify(list))) : {}; } catch (e) { return {}; } }
+    packageStates: (list) => { try { return G ? JSON.parse(G.packageStates(JSON.stringify(list))) : {}; } catch (e) { return {}; } },
+    // wallpaper sets from the NAS folder in config.json (none in a browser preview)
+    nas: () => (G && G.nasWallpapers ? call("nasWallpapers").then(parse) : Promise.resolve({})),
+    // one NAS folder for the settings browser: {url, dirs: ["2024/", ...], images: n}
+    // one line of text from the TV keyboard (native dialog); null if cancelled
+    askText: (title, cur) => (G && G.askText ? call("askText", title, cur || "").catch(() => null) : Promise.resolve(window.prompt(title, cur || ""))),
+    nasBrowse: (url) => (G && G.nasBrowse ? call("nasBrowse", url).then(parse) : Promise.reject(new Error("Update the Glass Home app to browse the NAS"))),
+    // go2rtc camera list {"name": {...}}; native on the TV (no CORS there), plain fetch in a browser preview
+    streams: () => {
+      if (G && G.go2rtcStreams) return call("go2rtcStreams").then(parse);
+      if (G) return Promise.reject(new Error("Update the Glass Home app to list cameras"));
+      return fetch(String(cfg.go2rtc).replace(/\/$/, "") + "/api/streams").then((r) => r.json());
+    }
   };
   window.api = api;
+
+  // Background picked in Glass Home settings ("scenes" or "wallpapers") wins over config.json
+  cfg.theme = api.getPref("theme") || cfg.theme;
+
+  // ---------- cameras picked in Glass Home settings ----------
+  // Pref "cameras" = ordered list of go2rtc stream names to show. It replaces config.json's list;
+  // a camera's other settings (mjpeg, live, doorbell, name) still come from config.json by src.
+  cfg.configCameras = cfg.cameras || [];
+  const camName = (src) => String(src).replace(/[_-]+/g, " ").replace(/^./, (c) => c.toUpperCase());
+  window.camName = camName;
+  const picked = parse(api.getPref("cameras"));
+  if (Array.isArray(picked)) {
+    cfg.cameras = picked.map((src) => Object.assign({ name: camName(src) }, cfg.configCameras.find((c) => c.src === src), { src }));
+  }
 
   // ---------- stage scaling + body classes ----------
   function fit() {
@@ -91,6 +117,69 @@
     t._h = setTimeout(() => t.classList.remove("show"), 2600);
   }
   window.toast = toast;
+
+  // ---------- notifications ----------
+  // notify({ title, body, icon: "bell"|"door"|"lock"|"battery"|"info", cam: "<go2rtc src>", urgent })
+  // urgent: a centred modal that takes the remote until Dismiss/Back (doorbell); otherwise a card in
+  // the top-right corner that leaves by itself and doesn't steal the selection.
+  const NOTE_ICONS = {
+    bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+    door: '<path d="M6 21V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v17"/><path d="M4 21h16"/><circle cx="14.5" cy="12" r="0.8" fill="currentColor"/>',
+    lock: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.5-2"/>',
+    battery: '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/><path d="M5 10v4"/>',
+    info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.01"/>'
+  };
+  function notify(n) {
+    const stage = $("#stage");
+    if (!stage) return;
+    const ic = '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">' + (NOTE_ICONS[n.icon] || NOTE_ICONS.info) + "</svg>";
+    const card = el("div", "note glass" + (n.urgent ? " urgent" : ""));
+    card.setAttribute("role", n.urgent ? "alertdialog" : "status");
+    card.innerHTML = (n.cam && cfg.go2rtc ? '<img class="note-cam" alt="">' : "") +
+      '<div class="note-row"><span class="note-ic">' + ic + '</span><div class="note-txt"><b>' + esc(n.title) + "</b>" +
+      (n.body ? "<span>" + esc(n.body) + "</span>" : "") + '</div><span class="note-time">' + fmtTime(new Date()) + "</span></div>" +
+      (n.urgent ? '<div class="note-btns">' + (n.cam ? '<button class="pill focusable" data-act="cam">View camera</button>' : "") +
+        '<button class="pill focusable" data-act="close">Dismiss</button></div>' : "");
+    const img = $(".note-cam", card);
+    if (img) img.src = cfg.go2rtc.replace(/\/$/, "") + "/api/frame.jpeg?src=" + encodeURIComponent(n.cam) + "&t=" + Date.now();
+    // close() runs once, however it's triggered (button, Back, timeout, pushed out of the stack);
+    // n.onClose lets the over-other-apps page (notify.html) count what's still on screen
+    let hide, done = false;
+    const close = () => { if (done) return; done = true; hide(); if (n.onClose) n.onClose(); };
+    if (n.urgent) {
+      const scrim = el("div", "note-scrim");
+      scrim.appendChild(card);
+      stage.appendChild(scrim);
+      const prev = document.activeElement, prevModal = window.__modal;
+      window.__modal = scrim; // core navigation stays inside the modal
+      const onBack = () => { close(); return true; };
+      window.backHandlers.push(onBack);
+      hide = () => {
+        scrim.remove();
+        window.__modal = prevModal || null;
+        window.backHandlers = window.backHandlers.filter((h) => h !== onBack);
+        if (window.__allowFocus) __allowFocus(); // index.html blocks focus changes it didn't ask for
+        if (prev && prev.focus) prev.focus({ preventScroll: true });
+      };
+      card.addEventListener("click", (e) => {
+        const b = e.target.closest("[data-act]");
+        if (!b) return;
+        close();
+        if (b.dataset.act === "cam") n.onCam ? n.onCam() : (location.href = "dashboard.html#cam=" + encodeURIComponent(n.cam));
+      });
+      setTimeout(() => { if (window.__allowFocus) __allowFocus(); focusEl($(".pill", card)); }, 30);
+    } else {
+      let stack = $("#noteStack");
+      if (!stack) { stack = el("div", "note-stack"); stack.id = "noteStack"; stage.appendChild(stack); }
+      hide = () => { card.classList.add("out"); setTimeout(() => card.remove(), 400); };
+      card._close = close;
+      stack.prepend(card);
+      Array.from(stack.children).slice(3).forEach((c) => c._close()); // at most 3 cards
+    }
+    setTimeout(close, (n.seconds || (n.urgent ? 60 : 12)) * 1000);
+    return close;
+  }
+  window.notify = notify;
 
   // ---------- battery gauge ----------
   // Small battery icon whose fill shrinks with the level: green ≥ 50 %, yellow 20–49 %, red < 20 %.
@@ -184,7 +273,7 @@
       "&forecast_days=7&wind_speed_unit=kmh";
     const aUrl = "https://air-quality-api.open-meteo.com/v1/air-quality?" + q + "&current=us_aqi";
     const [f, a] = await Promise.all([
-      fetch(fUrl).then((r) => r.json()),
+      fetch(fUrl).then((r) => { if (!r.ok) throw new Error("Weather HTTP " + r.status); return r.json(); }),
       fetch(aUrl).then((r) => r.json()).catch(() => null)
     ]);
     const d = { f, aqi: a && a.current ? a.current.us_aqi : null };
@@ -194,13 +283,17 @@
   window.weather = weather;
 
   // ---------- wallpapers: rotate, crossfade, match time of day + weather ----------
-  function wallSets() {
+  let nasSets = null; // read once per page
+  window.resetNas = () => { nasSets = null; };
+  async function wallSets() {
+    if (!nasSets) nasSets = api.nas().catch((e) => { console.log("NAS wallpapers: " + e.message); return {}; });
     const local = api.wallpapers();
     const urls = (cfg.wallpapers && cfg.wallpapers.urls) || {};
     const sets = {};
-    [local, urls].forEach((src) => Object.keys(src).forEach((k) => { sets[k] = (sets[k] || []).concat(src[k] || []); }));
+    [local, urls, (await nasSets) || {}].forEach((src) => Object.keys(src).forEach((k) => { sets[k] = (sets[k] || []).concat(src[k] || []); }));
     return sets;
   }
+  window.wallSets = wallSets;
   function period(now, sunrise, sunset) {
     const H = 3600e3;
     if (now < sunrise - 0.5 * H || now > sunset + H) return "night";
@@ -209,7 +302,7 @@
     return "day";
   }
   async function pickSet() {
-    const sets = wallSets();
+    const sets = await wallSets();
     const any = Object.values(sets).flat();
     if (!any.length) return [];
     let per = "day", kind = "cloud";
@@ -385,6 +478,117 @@
   }
   window.startScenes = startScenes;
 
+  // ---------- weather effects: rain, snow or fog over the background ----------
+  // On pages with <body data-wxfx> (home, screensaver, weather). Follows the live weather, checked
+  // every 10 min; Glass Home settings can turn it off. Drawn in front of the page, under notifications.
+  function wxKind(code) {
+    if (code === 45 || code === 48) return "fog";
+    if (code === 3) return "cloud"; // overcast (not "partly cloudy", or it would be on most days)
+    const k = WMO(code)[1];
+    return k === "rain" || k === "snow" ? k : null;
+  }
+  window.wxKind = wxKind;
+  function startWeatherFx() {
+    const stage = $("#stage");
+    if (!stage || api.getPref("wxfx") === "off") return;
+    // In front of everything (like weather on the window you look through); pop-up notifications stay above it
+    const box = el("div", "wxfx");
+    stage.appendChild(box);
+    const cv = el("canvas");
+    cv.width = 1920; cv.height = 1080;
+    box.appendChild(cv);
+    const g = cv.getContext("2d");
+    const still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const rnd = (a, b) => a + Math.random() * (b - a);
+    // Drop and flake images drawn once, then stamped: far cheaper per frame on a TV than drawing gradients
+    function sprite(r, paint) {
+      const c = el("canvas");
+      c.width = c.height = Math.ceil(r * 2 + 4);
+      paint(c.getContext("2d"), c.width / 2, r);
+      return c;
+    }
+    const drop = [], flake = [];
+    for (let r = 1; r <= 12; r++) {
+      drop[r] = sprite(r, (x, m, r) => {
+        x.beginPath(); x.arc(m, m, r, 0, 7);
+        x.fillStyle = "rgba(255,255,255,0.14)"; x.fill();
+        x.lineWidth = Math.max(1, r * 0.22);
+        x.strokeStyle = "rgba(0,0,0,0.45)"; x.beginPath(); x.arc(m, m, r * 0.9, Math.PI * 1.1, Math.PI * 1.9); x.stroke(); // dark rim on top
+        x.strokeStyle = "rgba(255,255,255,0.75)"; x.beginPath(); x.arc(m, m, r * 0.8, Math.PI * 0.15, Math.PI * 0.85); x.stroke(); // light caught at the bottom
+        x.fillStyle = "rgba(255,255,255,0.85)"; x.beginPath(); x.arc(m - r * 0.35, m - r * 0.35, Math.max(0.6, r * 0.18), 0, 7); x.fill(); // glint
+      });
+      flake[r] = sprite(r, (x, m, r) => {
+        const gr = x.createRadialGradient(m, m, 0, m, m, r);
+        gr.addColorStop(0, "rgba(255,255,255,0.95)"); gr.addColorStop(0.45, "rgba(255,255,255,0.6)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+        x.fillStyle = gr; x.fillRect(0, 0, m * 2, m * 2);
+      });
+    }
+    let kind, beads = [], drips = [], fall = [], raf = 0, last = 0;
+    const bead = () => ({ x: rnd(0, 1920), y: rnd(0, 1080), r: Math.round(Math.random() < 0.7 ? rnd(2, 5) : rnd(5, 10)), a: 1 });
+    const drip = () => ({ x: rnd(0, 1920), y: rnd(-300, 600), r: Math.round(rnd(8, 12)), v: 0, wait: rnd(0, 200) });
+    function set(k) {
+      kind = k;
+      box.className = "wxfx" + (k ? " " + k : "");
+      cancelAnimationFrame(raf);
+      g.clearRect(0, 0, 1920, 1080);
+      beads = k === "rain" ? Array.from({ length: 380 }, bead) : [];
+      drips = k === "rain" && !still ? Array.from({ length: 16 }, drip) : [];
+      fall = still ? [] : k === "rain" ? Array.from({ length: 70 }, () => ({ x: rnd(0, 2100), y: rnd(0, 1080), s: Math.random() }))
+        : k === "snow" ? Array.from({ length: 140 }, () => ({ x: rnd(0, 1920), y: rnd(0, 1080), s: Math.random() })) : [];
+      if (k === "rain" || k === "snow") still ? frame(0) : (raf = requestAnimationFrame(frame));
+    }
+    function stamp(img, x, y, r) { g.drawImage(img[r], x - img[r].width / 2, y - img[r].height / 2); }
+    function frame(t) {
+      const dt = Math.min(50, t - (last || t)) / 16.7; // frames' worth of movement, so speed doesn't depend on the TV's frame rate
+      last = t;
+      g.clearRect(0, 0, 1920, 1080);
+      if (kind === "rain") {
+        g.strokeStyle = "rgba(215,228,240,0.16)"; // a little rain falling outside, behind the drops on the glass
+        g.lineWidth = 1.4;
+        g.beginPath();
+        for (const d of fall) {
+          const v = 26 + d.s * 16;
+          d.y += v * dt; d.x -= v * 0.15 * dt;
+          if (d.y > 1100) { d.y = -40; d.x = rnd(0, 2100); }
+          g.moveTo(d.x, d.y); g.lineTo(d.x + v * 0.2, d.y - v * 1.3);
+        }
+        g.stroke();
+        if (Math.random() < 0.25 * dt) beads[Math.floor(rnd(0, beads.length))] = bead(); // new drops land on the glass
+        for (const b of beads) stamp(drop, b.x, b.y, b.r);
+        for (const d of drips) { // drops that grow heavy and run down, stopping and starting, leaving a trail
+          if (d.wait > 0) { d.wait -= dt; } else {
+            d.v = Math.min(9, d.v + 0.35 * dt);
+            if (Math.random() < 0.02 * dt) { d.v = 0; d.wait = rnd(10, 60); }
+            const y0 = d.y;
+            d.y += d.v * dt; d.x += rnd(-0.6, 0.6);
+            if (Math.floor(d.y / 18) !== Math.floor(y0 / 18) && Math.random() < 0.7) {
+              beads[Math.floor(rnd(0, beads.length))] = { x: d.x + rnd(-2, 2), y: y0, r: Math.round(rnd(1, 3)), a: 1 };
+            }
+            if (d.y > 1100) Object.assign(d, drip(), { y: rnd(-200, -20) });
+          }
+          g.save(); g.translate(d.x, d.y); g.scale(1, 1.3); stamp(drop, 0, 0, d.r); g.restore();
+        }
+      } else if (kind === "snow") {
+        for (const d of fall) {
+          d.y += (0.8 + d.s * 1.8) * dt;
+          d.x += Math.sin(t / 1400 + d.s * 9) * 0.7 * dt;
+          if (d.y > 1100) { d.y = -20; d.x = rnd(0, 1920); }
+          const r = d.s > 0.93 ? 9 + Math.round(d.s * 3) : 2 + Math.round(d.s * 3); // a few big soft flakes close to the glass
+          g.globalAlpha = d.s > 0.93 ? 0.45 : 0.9;
+          stamp(flake, d.x, d.y, r);
+        }
+        g.globalAlpha = 1;
+      }
+      if (!still) raf = requestAnimationFrame(frame);
+    }
+    // Settings > Show weather: "auto" follows the weather outside, anything else keeps that effect on
+    const shown = api.getPref("wxshow") || "auto";
+    if (shown !== "auto") return set(shown === "clear" ? null : shown);
+    const update = () => weather().then((w) => { const k = wxKind(w.f.current.weather_code); if (k !== kind) set(k); }, () => {});
+    update();
+    setInterval(update, 10 * 60 * 1000);
+  }
+
   // ---------- remote control: spatial navigation ----------
   function visible(e) {
     if (e.offsetParent === null) return false;
@@ -496,7 +700,8 @@
   document.addEventListener("DOMContentLoaded", () => {
     startClock();
     const ownScenes = document.body.hasAttribute("data-scenes"); // index/ambient start their own (with the clock)
-    if (cfg.theme === "wallpapers") startWallpaper();
+    if (document.body.hasAttribute("data-bare")) { /* notify.html: see-through, no background */ }
+    else if (cfg.theme === "wallpapers") startWallpaper();
     else if (!ownScenes) {
       // other pages: the current scene's photo, no clock
       const st = $("#stage"), w = el("div", "wall show");
@@ -506,6 +711,7 @@
       const fb = st && $(".wall-fallback", st);
       if (st) st.insertBefore(w, fb ? fb.nextSibling : st.firstChild);
     }
+    if (document.body.hasAttribute("data-wxfx")) startWeatherFx();
     setTimeout(() => { if (!focusables().includes(document.activeElement)) move("r"); }, 300);
   });
 })();

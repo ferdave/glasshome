@@ -27,18 +27,39 @@
     </header>
 
     <div class="setbody" id="setbody" data-zone="main">
-      <!-- Scene -->
+      <!-- Background -->
       <section class="setcard glass">
-        <h2>Home scene</h2>
+        <h2>Background</h2>
+        <div class="pills" id="themePills"></div>
+        <p class="sub" id="themeStatus"></p>
+        <h3>NAS photo folder</h3>
+        <p class="sub" id="nasStatus"></p>
+        <div class="pills">
+          <input class="pill focusable nasaddr" id="nasAddr" type="url" inputmode="url" spellcheck="false" autocomplete="off"
+                 placeholder="http://192.168.1.50/photos/" aria-label="NAS folder address">
+          <button class="pill focusable" id="nasGo">Browse</button>
+          <button class="pill focusable hidden" id="nasOff">Stop using the NAS</button>
+        </div>
+        <div class="hidden" id="nasBrowse">
+          <p class="sub" id="nasHere"></p>
+          <div class="pills" id="nasDirs"></div>
+        </div>
+        <h3>Scene</h3>
         <p class="sub">Auto picks the scene from the sun and the weather at your location: night, dawn, golden hour, a clear day (waterline) or a grey/wet day (fog).</p>
         <div class="pills" id="scenePills"></div>
+        <h3>Weather effects</h3>
+        <p class="sub">Rain, snow, fog or clouds on the home screen, screensaver and weather page.</p>
+        <div class="pills" id="fxPills"></div>
+        <h3>Show weather</h3>
+        <p class="sub">Auto shows what it's doing outside. Pick one to keep that effect on, whatever the weather.</p>
+        <div class="pills" id="wxPills"></div>
       </section>
 
-      <!-- Privacy -->
+      <!-- Cameras -->
       <section class="setcard glass">
-        <h2>Privacy cleanup</h2>
-        <p class="sub" id="privStatus"></p>
-        <div class="privlist" id="privList"></div>
+        <h2>Cameras</h2>
+        <p class="sub" id="camStatus">Looking for cameras on go2rtc…</p>
+        <div class="pills" id="camPills"></div>
       </section>
 
       <!-- More -->
@@ -49,6 +70,14 @@
           <button class="pill focusable" id="tryScreensaver">Show screensaver</button>
         </div>
         <p class="sub small">Scenes, the glass clock and the Antonio font come from couch-tv (MIT licence, github.com/Seagey/couch-tv); the scene images were AI-generated for that project and are free to use. Antonio font: SIL Open Font License.</p>
+      </section>
+
+      <!-- Privacy (collapsed until asked for) -->
+      <section class="setcard glass">
+        <h2>Privacy cleanup</h2>
+        <p class="sub" id="privStatus"></p>
+        <div class="pills"><button class="pill focusable" id="privToggle" aria-expanded="false">Show the list</button></div>
+        <div class="privlist hidden" id="privList"></div>
       </section>
     </div>
   </div>
@@ -67,6 +96,124 @@
       b.addEventListener("click", () => { api.setPref("scene", s.id); paintScenes(); focusEl(box.children[[{ id: "auto" }].concat(SCENE_LIB).findIndex((x) => x.id === s.id)]); toast(s.id === "auto" ? "Scene: automatic" : "Scene: " + s.name); });
       box.appendChild(b);
     });
+  }
+
+  // ---------- cameras ----------
+  // Every camera go2rtc knows, plus any in config.json; OK turns one on or off. Turned-on cameras
+  // are saved as the "cameras" pref (read by core.js), in this order. New cameras start off.
+  const camOn = new Set((cfg.cameras || []).map((c) => c.src));
+  let camAll = [];
+  async function loadCams() {
+    // go2rtc helper streams that config.json uses for another camera's video aren't cameras of their own
+    const helpers = new Set(cfg.configCameras.flatMap((c) => [c.mjpeg, c.live]).filter((s) => s && !camOn.has(s)));
+    let found = [], msg;
+    try {
+      found = Object.keys((await api.streams()) || {}).filter((s) => !helpers.has(s));
+      msg = found.length + " cameras on go2rtc. Select one and press OK to turn it on or off; the dashboard shows the ones that are on.";
+    } catch (e) {
+      msg = cfg.go2rtc ? "Can't reach go2rtc at " + cfg.go2rtc.replace(/^https?:\/\//, "") + " (" + e.message + "). Showing the cameras from config.json."
+        : "go2rtc isn't set up in config.json yet.";
+    }
+    camAll = cfg.configCameras.map((c) => c.src);
+    (cfg.cameras || []).concat(found.map((src) => ({ src }))).forEach((c) => { if (camAll.indexOf(c.src) < 0) camAll.push(c.src); });
+    $("#camStatus").textContent = msg;
+    paintCams();
+  }
+  function paintCams(keep) {
+    const box = $("#camPills");
+    box.innerHTML = "";
+    camAll.forEach((src) => {
+      const known = cfg.configCameras.find((c) => c.src === src);
+      const fresh = !known && !camOn.has(src);
+      const b = el("button", "pill focusable" + (camOn.has(src) ? " on" : ""),
+        (camOn.has(src) ? "✓ " : "") + esc(known ? known.name : camName(src)) + (fresh ? ' <small class="new">new</small>' : ""));
+      b.setAttribute("aria-pressed", camOn.has(src));
+      b.dataset.src = src;
+      b.addEventListener("click", () => {
+        camOn.has(src) ? camOn.delete(src) : camOn.add(src);
+        api.setPref("cameras", JSON.stringify(camAll.filter((s) => camOn.has(s))));
+        paintCams(src);
+        toast((known ? known.name : camName(src)) + (camOn.has(src) ? " on" : " off"));
+      });
+      box.appendChild(b);
+    });
+    if (keep) focusEl(box.querySelector('[data-src="' + CSS.escape(keep) + '"]'));
+  }
+
+  // ---------- background: scenes or photos, weather effects ----------
+  function choice(boxSel, opts, cur, onPick) {
+    const box = $(boxSel);
+    box.innerHTML = "";
+    opts.forEach(([id, name]) => {
+      const b = el("button", "pill focusable" + (id === cur ? " on" : ""), esc(name));
+      b.setAttribute("aria-pressed", id === cur);
+      b.addEventListener("click", () => { onPick(id, name); focusEl(box.children[opts.findIndex((o) => o[0] === id)]); });
+      box.appendChild(b);
+    });
+  }
+  async function paintTheme() {
+    choice("#themePills", [["scenes", "Scenes + glass clock"], ["wallpapers", "Photos"]], cfg.theme === "wallpapers" ? "wallpapers" : "scenes", (id, name) => {
+      api.setPref("theme", id); cfg.theme = id; paintTheme(); toast("Background: " + name);
+    });
+    const nas = nasNow();
+    let n = 0;
+    try { n = Object.values(await wallSets()).flat().length; } catch (e) {}
+    $("#themeStatus").textContent = (n ? n + " photos" : "No photos yet") + (nas ? " · NAS folder " + nas : " · pick a NAS folder below or copy photos to the TV") +
+      (cfg.theme === "wallpapers" ? ". Photos follow the time of day and the weather: put them in morning, day, evening, night, rain or snow folders." : "");
+  }
+  // ---------- NAS folder: type the address, then walk its folders with the remote ----------
+  // Saved as the "nas" pref, which the app uses over config.json's wallpapers.nas.
+  const nice = (u) => { try { return decodeURI(u); } catch (e) { return u; } };
+  const nasNow = () => api.getPref("nas") || (cfg.wallpapers && cfg.wallpapers.nas) || "";
+  function paintNas() {
+    const cur = nasNow();
+    $("#nasStatus").textContent = cur ? "Using " + nice(cur) : "Not set. Type your NAS folder's web address (it must share the folder over HTTP with a file list; SMB/Windows shares won't work), then Browse to pick a folder.";
+    $("#nasOff").classList.toggle("hidden", !api.getPref("nas"));
+    if (!$("#nasAddr").value) $("#nasAddr").value = cur;
+  }
+  async function nasOpen(url) {
+    const here = $("#nasHere"), box = $("#nasDirs");
+    $("#nasBrowse").classList.remove("hidden");
+    here.textContent = "Opening " + url + "…";
+    box.innerHTML = "";
+    let f;
+    try { f = await api.nasBrowse(url); } catch (e) { here.textContent = "Can't open " + url + ": " + e.message; focusEl($("#nasAddr")); return; }
+    $("#nasAddr").value = f.url;
+    here.textContent = nice(f.url) + " · " + f.dirs.length + " folders, " + f.images + " photos here";
+    const add = (label, on, fn) => { const b = el("button", "pill focusable" + (on ? " on" : ""), esc(label)); b.addEventListener("click", fn); box.appendChild(b); return b; };
+    const use = add("✓ Use this folder" + (f.images ? " (" + f.images + " photos)" : ""), true, () => {
+      api.setPref("nas", f.url); window.resetNas(); paintNas(); paintTheme(); toast("NAS folder saved");
+      focusEl($("#themePills .pill.on"));
+    });
+    const up = f.url.replace(/[^/]+\/$/, "");
+    if (/^https?:\/\/[^/]+\/./.test(f.url)) add("↑ Up a folder", false, () => nasOpen(up));
+    f.dirs.forEach((d) => add("📁 " + decodeURIComponent(d.replace(/\/$/, "")), false, () => nasOpen(f.url + d)));
+    focusEl(use);
+  }
+  // The TV number pad has no ":" key, so "192.168.1.225.8099" (or a space/comma/* before the port) means port 8099
+  const nasFix = (v) => v.trim().replace(/^((?:\d{1,3}\.){3}\d{1,3})[.\s,*#](\d{1,5})(\/.*)?$/, "$1:$2$3");
+  console.assert(nasFix("192.168.1.225.8099") === "192.168.1.225:8099" && nasFix("192.168.1.225:8099/x/") === "192.168.1.225:8099/x/" && nasFix("192.168.1.225") === "192.168.1.225", "nasFix");
+  // OK on the address box (or Browse with no address) opens the TV keyboard, then browses what was typed
+  async function nasAsk() {
+    const v = await api.askText("NAS address, e.g. 192.168.1.225.8099 (a dot before the port is fine)", $("#nasAddr").value.replace(/^https?:\/\//, "").replace(/\/$/, "") || "192.168.1.");
+    if (v == null) return focusEl($("#nasAddr"));
+    $("#nasAddr").value = nasFix(v);
+    $("#nasGo").click();
+  }
+  $("#nasGo").addEventListener("click", () => { const v = $("#nasAddr").value.trim(); if (v && v !== "http://") nasOpen(/^https?:\/\//.test(v) ? v : "http://" + v); else nasAsk(); });
+  $("#nasAddr").addEventListener("click", nasAsk);
+  $("#nasAddr").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); $("#nasGo").click(); } });
+  $("#nasOff").addEventListener("click", () => {
+    api.setPref("nas", ""); window.resetNas(); $("#nasAddr").value = ""; $("#nasBrowse").classList.add("hidden"); paintNas(); paintTheme(); toast("NAS folder removed");
+    focusEl($("#nasGo"));
+  });
+
+  function paintFx() {
+    choice("#fxPills", [["on", "On"], ["off", "Off"]], api.getPref("wxfx") === "off" ? "off" : "on", (id) => {
+      api.setPref("wxfx", id); paintFx(); toast("Weather effects " + id);
+    });
+    choice("#wxPills", [["auto", "Auto"], ["clear", "Clear"], ["rain", "Rain"], ["snow", "Snow"], ["fog", "Fog"], ["cloud", "Cloudy"]],
+      api.getPref("wxshow") || "auto", (id, name) => { api.setPref("wxshow", id); paintFx(); toast("Show weather: " + name); });
   }
 
   // ---------- privacy ----------
@@ -89,13 +236,22 @@
     });
   }
 
+  $("#privToggle").addEventListener("click", (e) => {
+    const open = $("#privList").classList.toggle("hidden") === false;
+    e.currentTarget.textContent = open ? "Hide the list" : "Show the list";
+    e.currentTarget.setAttribute("aria-expanded", open);
+  });
   $("#tvSettings").addEventListener("click", () => api.settings());
   $("#tryScreensaver").addEventListener("click", () => { location.href = "ambient.html"; });
 
   document.addEventListener("DOMContentLoaded", async () => {
+    paintTheme();
+    paintNas();
     paintScenes();
+    paintFx();
+    loadCams();
     paintPrivacy();
-    setTimeout(() => focusEl($("#scenePills .pill.on") || $("#scenePills .pill")), 200);
+    setTimeout(() => focusEl($("#themePills .pill.on") || $("#themePills .pill")), 200);
   });
 })();
 </script>

@@ -27,3 +27,9 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
+
+dependencies {
+    // NoteRules unit tests run on the PC JVM, where Android's org.json is only a stub
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
+}
