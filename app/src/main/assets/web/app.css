@@ -176,9 +176,9 @@ button.hw-tile { text-align: left; width: 100%; color: #fff; }
 /* dock: 10% smaller than the original 232px-tall bar (kept at the same bottom edge) */
 .dock { position: absolute; left: 100px; right: 100px; bottom: 172px; height: 209px; border-radius: 40px; overflow: hidden; }
 /* side padding + scroll-padding keep the focus ring off the dock edge at the first/last tile */
-.dockrow { display: flex; padding: 14px 0 14px 24px; scroll-padding-inline: 24px; height: 100%; box-sizing: border-box; overflow-x: hidden; scroll-behavior: smooth; }
+.dockrow { display: flex; align-items: center; padding: 0 0 0 24px; scroll-padding-inline: 24px; height: 100%; box-sizing: border-box; overflow-x: hidden; scroll-behavior: smooth; }
 .dockrow::after { content: ""; flex: 0 0 24px; }
-.dockitem { flex: 0 0 259px; height: 180px; box-sizing: border-box; border-radius: 27px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; }
+.dockitem { flex: 0 0 259px; height: 160px; box-sizing: border-box; border-radius: 27px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; }
 .dockitem:focus { background: var(--sel-strong); box-shadow: var(--ring); }
 .dockitem .logo { height: 86px; display: flex; align-items: center; justify-content: center; }
 .dockitem .logo img { max-height: 86px; max-width: 144px; }
@@ -187,7 +187,7 @@ button.hw-tile { text-align: left; width: 100%; color: #fff; }
 .appgrid .dockitem .logo img.svg { height: 72px; }
 .dockitem .logo img.color { border-radius: 20px; max-height: 83px; }
 .dockitem .name { font-size: 31px; font-weight: 500; white-space: nowrap; }
-.dock.banner .dockitem { flex-basis: 306px; gap: 14px; }
+.dock.banner .dockitem { flex-basis: 306px; height: 180px; gap: 14px; } /* banner logos need the full height */
 .dock.banner .dockitem .logo { height: 115px; }
 .dock.banner .dockitem .logo img { max-height: 115px; max-width: 205px; border-radius: 14px; }
 .dock.labels-icons .name, .dock.labels-names .logo { display: none; }
